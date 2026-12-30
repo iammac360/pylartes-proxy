@@ -1,8 +1,10 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="assets/icon.svg" width="64" height="64" alt="Pylartes logo">
 
 # Pylartes
 
 A Rust forward proxy with authenticated HTTP/1.1 forwarding, CONNECT tunnels, opt-in TLS inspection and policy-directed body inspection. **Phase 2 remains a Linux engineering preview.** The listener accepts only loopback connections, requires a bearer token and denies unlisted destinations. Blood lives in a separate experiment.
+
+> **Origin of the name:** *Pylartes* (Ancient Greek *Πυλάρτης*, from *pylē* "gate" + *arariskō* "to fasten closely") means *"gate-fastener"* or *"warder of the gate"*—a Homeric epithet in the *Iliad* and *Odyssey* for keeping gates firmly shut, reflecting the project's fail-closed security architecture.
 
 [Phase 2 results](docs/phase2-results.md) · [Security audit](docs/security-audit.md) · [Performance analysis](docs/performance-analysis.md)
 
@@ -86,5 +88,3 @@ For D, run a separately confined clamd with an access-controlled Unix socket. Se
 ## License
 
 Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache License, Version 2.0](LICENSE-APACHE), at your option (`MIT OR Apache-2.0`). External `clamd` integrations communicate strictly out-of-process over a Unix domain socket and are not linked into Pylartes.
-
-Created in [T3 Code](https://t3.codes).
