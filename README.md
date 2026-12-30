@@ -2,7 +2,7 @@
 
 # Pylartes
 
-A Rust forward proxy with authenticated HTTP/1.1 forwarding, CONNECT tunnels, opt-in TLS inspection and policy-directed body inspection. **Phase 2 remains a Linux engineering preview.** The listener accepts only loopback connections, requires a bearer token and denies unlisted destinations. Blood lives in a separate experiment.
+A cloud-native Rust forward security proxy with authenticated HTTP/1.1 forwarding, CONNECT tunnels, opt-in TLS inspection and policy-directed body inspection. **Phase 2 remains a Linux engineering preview.** The listener accepts only loopback connections, requires a bearer token and denies unlisted destinations. Blood lives in a separate experiment.
 
 > **Origin of the name:** *Pylartes* (Ancient Greek *Πυλάρτης*, from *pylē* "gate" + *arariskō* "to fasten closely") means *"gate-fastener"* or *"warder of the gate"*—a Homeric epithet in the *Iliad* and *Odyssey* for keeping gates firmly shut, reflecting the project's fail-closed security architecture.
 

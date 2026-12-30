@@ -10,14 +10,15 @@
 
 ## Vision
 
-Pylartes Proxy is evolving from a hardened Rust forward proxy into an open-source, security-native network inspection and malware analysis platform combining:
+Pylartes Proxy is evolving from a hardened Rust forward proxy into a **cloud-native**, open-source, security-native network inspection and malware analysis platform designed for modern container, Kubernetes, and hybrid cloud environments:
 
 - HTTP/HTTPS forward proxying and narrowly authorised TLS inspection
+- Cloud-native deployment primitives: minimal OCI containers, non-root read-only rootfs, stateless horizontal scaling, declarative atomic config/secret rotation, and composable Kubernetes/network-policy egress controls
 - Enterprise-grade multi-engine antivirus and antimalware detection (YARA-X, ClamAV, extensible engine contracts)
 - Tenant-aware fail-closed policy enforcement
 - Low-latency traffic processing with bounded memory, queues, and P99/P99.9 budgets ([docs/performance-budget.md](performance-budget.md))
 - Secure, sandboxed WebAssembly plugin extensibility comparable to mitmproxy ([docs/plugin-architecture.md](plugin-architecture.md))
-- Observability, container-native deployment, and reproducible security/detection/performance validation ([docs/detection-roadmap.md](detection-roadmap.md), [docs/detection-evaluation.md](detection-evaluation.md))
+- Cloud-native observability (Prometheus/OpenTelemetry telemetry, structured audit pipelines) and reproducible security/detection/performance validation ([docs/detection-roadmap.md](detection-roadmap.md), [docs/detection-evaluation.md](detection-evaluation.md))
 
 ---
 
