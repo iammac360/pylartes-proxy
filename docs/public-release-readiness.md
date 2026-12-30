@@ -1,9 +1,9 @@
 # Public Release Readiness Assessment
 
 **Assessment Date:** 2026-12-30  
-**Project Name:** **Pylartes** (`pylartes`; dual-licensed `MIT OR Apache-2.0`)  
-**Repository:** `iammac360/pylartes-proxy` (renamed from `iammac360/aegisproxy`; currently **PRIVATE**, empty remote, local unborn `main`)  
-**Release Verdict:** **NOT READY FOR PUBLIC PUBLICATION** — Local rebranding (`Pylartes`), private remote rename (`iammac360/pylartes-proxy`), T3 project rename (`Pylartes Proxy`), and dual licensing (`MIT OR Apache-2.0`) are complete, but publication remains blocked on private GitHub CI execution (including Gitleaks, `cargo-deny`, and live Docker/Trivy validation) and final maintainer sign-off.
+**Project Name:** **Pylartes Proxy** (`pylartes` crate/binary; dual-licensed `MIT OR Apache-2.0`)  
+**Repository:** `iammac360/pylartes-proxy` (**PUBLIC** as of 2026-12-30 with active PR-only `main` ruleset; local folder `/home/marks/.t3/projects/aegisproxy`)  
+**Engineering Maturity:** **Engineering Preview (Phase 2 / M0 paused due to Codex usage limits — NOT production-ready for `0.1.0` release yet)** — Strategic milestones M0–M6 are tracked in [docs/roadmap.md](roadmap.md).
 
 ---
 
@@ -12,7 +12,8 @@
 Verified via repository inspection and active T3 workspace telemetry (`[Secure proxy performance architecture](t3-thread://v2/64a6ef0c-ab8b-48ec-bf79-05e440dc7025/611942eb-1113-48dc-bd64-707ddd62155a)`):
 
 - **Phase 1 vertical slice:** Complete (loopback HTTP/1.1 forwarding, opaque and inspected CONNECT with `rustls`/`aws-lc-rs`, YARA-X literal rules + scoped FIFO cache, external `clamd` Unix-socket adapter, atomic `SIGHUP` reload, structured telemetry, parser fuzz harness, isolated Blood kernel experiments).
-- **Phase 2 hardening & performance:** Actively wrapping up final documentation/verification during this assessment; non-overlapping open-source and CI hardening files were added without interrupting Phase 2 work. Core Phase 2 controls implemented include session retirement on reload, idle origin surplus-byte rejection, independent `inspection_ca` chain verification, `clamd` single-reply and version fencing, hardened RFC 9112 parsing with `h11` differential tests, and overlapping `clamd` probes.
+- **Phase 2 hardening & performance (M0):** **Temporarily paused** (not completed or cancelled) due to Codex provider usage limits in `[Secure proxy performance architecture](t3-thread://v2/64a6ef0c-ab8b-48ec-bf79-05e440dc7025/611942eb-1113-48dc-bd64-707ddd62155a)`. Core Phase 2 controls implemented locally include session retirement on reload, idle origin surplus-byte rejection, independent `inspection_ca` chain verification, `clamd` single-reply and version fencing, hardened RFC 9112 parsing with `h11` differential tests, overlapping `clamd` probes, and measured relay/TLS buffers ([ADR 006](adr/006-framing-reload-and-trust.md), [ADR 007](adr/007-measured-buffers-and-probes.md)). M0 must pass its exit gates before any M1–M6 implementation begins ([docs/roadmap.md](roadmap.md)).
+- **Strategic roadmap amendment (2026-12-30):** Documented M0–M6 milestones, WebAssembly Component Model plugin architecture ([docs/plugin-architecture.md](plugin-architecture.md), [ADR 008](adr/008-wasm-component-plugin-model.md)), multi-engine/intelligence/sandbox detection roadmap ([docs/detection-roadmap.md](detection-roadmap.md), [ADR 009](adr/009-multi-engine-verdict-aggregation.md), [ADR 010](adr/010-isolated-behavioural-analysis-workers.md)), statistical evaluation methodology ([docs/detection-evaluation.md](detection-evaluation.md), [ADR 011](adr/011-detection-evaluation-and-calibration.md)), and performance budgets ([docs/performance-budget.md](performance-budget.md)).
 
 ---
 
@@ -58,12 +59,15 @@ Verified via repository inspection and active T3 workspace telemetry (`[Secure p
 
 Verified via live `gh api repos/iammac360/pylartes-proxy` and `gh api user` on 2026-12-30:
 
-- **Account Type:** Personal User account (`iammac360`, `type: "User"`), repository currently `private: true`, `size: 0`.
-- **Verified Hardening Applied (2026-12-30):**
+- **Account Type:** Personal User account (`iammac360`, `type: "User"`), repository now **`public`** (`private: false`).
+- **Verified Hardening Applied & Active (2026-12-30):**
   - `actions/permissions`: `enabled: true`, `sha_pinning_required: true`
   - `actions/permissions/workflow`: `default_workflow_permissions: "read"`, `can_approve_pull_request_reviews: false`
   - `vulnerability-alerts` (Dependabot alerts & Dependency Graph): **enabled** (`HTTP 204`)
   - `automated-security-fixes` (Dependabot security updates): **`enabled: true`, `paused: false`**
+  - `security_and_analysis`: `secret_scanning: enabled`, `secret_scanning_push_protection: enabled`, `dependabot_security_updates: enabled`
+  - Repository ruleset `Protect main (PR-only)` (`id: 30877769`, `enforcement: active`): PR-only merges to `main`, no force-push, no deletion, required checks (`Format, Lint, Unit & Integration Tests`, `Feature & Production Build Compatibility`, `Cargo Audit, Deny & SBOM`, `Secret Scanning (Gitleaks)`).
+  - Protected GitHub Environments `release` and `benchmark`: `main`-only deployment policy with required maintainer reviewer (`iammac360`).
 
 ### Feature Availability Matrix (Personal Account: Private vs. Public)
 
@@ -88,15 +92,15 @@ Verified via live `gh api repos/iammac360/pylartes-proxy` and `gh api user` on 2
 |---:|---|---|---|
 | 1 | Final name is approved | **PASS** | Project owner explicitly approved **Pylartes** (`pylartes`) on 2026-12-30 ([docs/rebranding-plan.md](rebranding-plan.md)). |
 | 2 | Rename validation passes | **PASS** | Local Phase B rename completed across crates, binary, headers, metrics, container recipe, CI vars, docs, and T3 display title (`Pylartes Proxy`); private GitHub repo renamed to `iammac360/pylartes-proxy` and `origin` + issue template links updated. Formatting, Clippy, Rust tests, loopback/clamd checks, security suite, and smoke benchmarks verified. |
-| 3 | Secret scanning passes | **PARTIAL** | Local pattern/PII scan passed (0 secrets). Must run `gitleaks` CI check on private repo before public flip. |
-| 4 | Historical Git review passes | **PASS (with hygiene note)** | 0 secrets/PII across all 4 local T3 checkpoint refs; remote is empty. Push only `main` (exclude `refs/t3/*`). |
+| 3 | Secret scanning passes | **PASS** | Local pattern/PII scan passed (0 secrets); live GitHub Actions `Secret Scanning (Gitleaks)` passed on `main` (`cc7f90c`) and PR #3; GitHub Secret Scanning & Push Protection enabled on public repo. |
+| 4 | Historical Git review passes | **PASS** | 0 secrets/PII across all local T3 checkpoint refs; verified only `main` pushed (0 `refs/t3/*` pushed). |
 | 5 | Sensitive data removed or remediated | **PASS** | 0 sensitive tenant/internal/credential data found; `/.ruff_cache/` added to `.gitignore`. |
 | 6 | Exposed credentials revoked or rotated | **PASS (N/A)** | No exposed credentials found. |
-| 7 | Dependency audit passes | **PASS** | Verified via `cargo-audit 0.23.0` (1,711 advisories: 0 vulns in 243 root + 16 fuzz crates) and live OSV API (0 vulns including `h11==0.16.0`). |
+| 7 | Dependency audit passes | **PASS** | Verified via `cargo-audit 0.23.0` (1,711 advisories: 0 vulns in 243 root + 16 fuzz crates), live OSV API (0 vulns including `h11==0.16.0`), and live CI `Cargo Audit, Deny & SBOM` passing on PR #2 and PR #3. |
 | 8 | Licence review passes | **PASS** | Dual `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`, `Cargo.toml`, `fuzz/Cargo.toml`) added and verified 100% compatible with all 243 root and 16 fuzz Rust dependencies; external `clamd` (GPL-2.0) remains strictly out-of-process over Unix sockets. |
-| 9 | CI security checks pass | **PENDING CI RUN** | Hardened workflows (`security.yml`, `container.yml`, `performance.yml`, `release.yml`, `deny.toml`) created; must execute and pass on GitHub Actions while repo is still private. |
-| 10 | Container security review passes | **BLOCKED (Dynamic)** | Static review passed; live Docker build, `tests/container.sh`, resource-limit check, and Trivy scan must execute on a Docker host / CI runner. |
-| 11 | Public documentation is reviewed | **IN PROGRESS** | Governance & readiness docs created; `README.md` and `docs/` require final owner review and post-rename pass. |
+| 9 | CI security checks pass | **IN PROGRESS (Public Re-run Needed)** | `Rust CI`, `Cargo Audit, Deny & SBOM`, `Gitleaks`, and `Dependency Review` passed on public PRs; `CodeQL` and `OpenSSF Scorecard` need a clean run on `main` now that the repo is public (initial run started while private without GHAS). |
+| 10 | Container security review passes | **PENDING LIVE PASS** | Static review passed; `Container Validation` workflow (`tests/container.sh` + resource limits + Trivy + SBOM) must be verified green on `main` before `0.1.0` release. |
+| 11 | Public documentation is reviewed | **PASS (Preview)** | Governance, Greek Key Shield logo (`assets/icon.svg`), README etymology, and M0–M6 strategic roadmap docs complete; ongoing review prior to `0.1.0`. |
 | 12 | Security disclosure policy exists | **PASS** | `SECURITY.md` created (add dedicated security email/PGP key upon final domain registration). |
-| 13 | Release limitations are documented | **PASS** | Engineering preview limitations documented in `README.md`, `docs/architecture.md`, `docs/security-audit.md`, `CHANGELOG.md`, and `SECURITY.md`. |
-| 14 | Project owner explicitly approves publication | **BLOCKED** | Explicit human approval required before changing visibility, renaming remote, or publishing any release. |
+| 13 | Release limitations are documented | **PASS** | Engineering preview limitations documented in `README.md`, `docs/architecture.md`, `docs/security-audit.md`, `docs/detection-evaluation.md`, `CHANGELOG.md`, and `SECURITY.md`. |
+| 14 | Project owner explicitly approves publication | **PASS (Repo Public) / BLOCKED (`0.1.0` Release)** | Owner explicitly approved public repository visibility on 2026-12-30; **versioned `0.1.0` release remains blocked** on M0 exit gates, green `Container Validation` + public `CodeQL`/`Scorecard`, and explicit release approval. |
