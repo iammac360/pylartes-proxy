@@ -43,7 +43,7 @@ If you have `clamd` installed, also run:
 python3 bench/check.py --clamd
 ```
 
-If you modify `Cargo.toml` or `Cargo.lock`, run `cargo audit` (root and `fuzz/Cargo.lock`) and `cargo deny check --all-features`.
+If you modify `Cargo.toml` or `Cargo.lock`, run `cargo audit` (root and `fuzz/Cargo.lock`), `cargo deny --all-features check`, and `cargo deny --manifest-path fuzz/Cargo.toml check`.
 
 ## Pull Request Guidelines
 

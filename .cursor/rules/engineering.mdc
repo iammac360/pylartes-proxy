@@ -1,15 +1,6 @@
 ---
 description: "Pylartes Proxy Tier 3 security, networking, and verification reminders for Cursor when editing proxy code, tests, dependencies, container, or CI security files."
-globs:
-  - "src/**/*.rs"
-  - "tests/**"
-  - "fuzz/**"
-  - "Cargo.toml"
-  - "Cargo.lock"
-  - "deny.toml"
-  - "Dockerfile"
-  - "config.example.toml"
-  - ".github/workflows/**"
+globs: "src/**/*.rs, tests/**, fuzz/**, Cargo.toml, Cargo.lock, deny.toml, Dockerfile, config.example.toml, .github/workflows/**"
 alwaysApply: false
 ---
 
