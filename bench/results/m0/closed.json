@@ -1,0 +1,443 @@
+{
+  "environment": {
+    "cpu": "AMD Ryzen 7 5700X 8-Core Processor",
+    "logical_cpus": 16,
+    "cores_per_socket": "8",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "memory": "16335052 kB",
+    "kernel": "6.6.87.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "python": "3.15.2",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "dedicated_runner": false
+  },
+  "binary_sha256": "6293027a603c6f429c37720df5da3c2a43afbef08ea21dda07a034572c140c8a",
+  "source_sha256": "4434e9667cea9c29575fef6dce2e9e8d4fe00353fbcb11144d8997b84e643dbf",
+  "harness_sha256": "89a5f14df6ff38f500f95786e613645980ee1dee980e4d8463d5d7a0cdc34ffd",
+  "gil_enabled": true,
+  "options": {
+    "clients": 32,
+    "requests": 200,
+    "rate": 0,
+    "repeats": 8
+  },
+  "runs": [
+    {
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.25724,
+        "rps": 2835.32,
+        "latency_us": {
+          "p50": 10281.485,
+          "p95": 20084.774,
+          "p99": 25218.418,
+          "p99.9": 31241.102
+        }
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.375617,
+        "rps": 2694.04,
+        "latency_us": {
+          "p50": 11048.335,
+          "p95": 21080.443,
+          "p99": 26753.24,
+          "p99.9": 32999.498
+        },
+        "cpu_us_req": 124.97,
+        "peak_kib": 7680
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.404766,
+        "rps": 4555.92,
+        "latency_us": {
+          "p50": 6415.483,
+          "p95": 12486.465,
+          "p99": 15646.448,
+          "p99.9": 20183.375
+        },
+        "cpu_us_req": 145.058,
+        "peak_kib": 7424
+      },
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.320448,
+        "rps": 4846.84,
+        "latency_us": {
+          "p50": 6016.692,
+          "p95": 11864.767,
+          "p99": 14788.44,
+          "p99.9": 18239.646
+        }
+      }
+    },
+    {
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.316289,
+        "rps": 4862.15,
+        "latency_us": {
+          "p50": 6036.483,
+          "p95": 11679.192,
+          "p99": 14736.133,
+          "p99.9": 17962.967
+        }
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.400393,
+        "rps": 4570.15,
+        "latency_us": {
+          "p50": 6510.712,
+          "p95": 12250.519,
+          "p99": 15525.709,
+          "p99.9": 19808.109
+        },
+        "cpu_us_req": 145.806,
+        "peak_kib": 7552
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.354754,
+        "rps": 2717.91,
+        "latency_us": {
+          "p50": 10919.58,
+          "p95": 20957.381,
+          "p99": 26351.983,
+          "p99.9": 32241.662
+        },
+        "cpu_us_req": 123.57,
+        "peak_kib": 7552
+      },
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.338968,
+        "rps": 2736.25,
+        "latency_us": {
+          "p50": 10847.703,
+          "p95": 20551.028,
+          "p99": 25677.858,
+          "p99.9": 32708.013
+        }
+      }
+    },
+    {
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.257865,
+        "rps": 2834.54,
+        "latency_us": {
+          "p50": 10391.366,
+          "p95": 20048.343,
+          "p99": 24963.041,
+          "p99.9": 31250.173
+        }
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.349177,
+        "rps": 2724.36,
+        "latency_us": {
+          "p50": 10913.722,
+          "p95": 20892.307,
+          "p99": 26555.574,
+          "p99.9": 33799.656
+        },
+        "cpu_us_req": 123.854,
+        "peak_kib": 7296
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.368879,
+        "rps": 4675.36,
+        "latency_us": {
+          "p50": 6297.974,
+          "p95": 12178.407,
+          "p99": 15212.557,
+          "p99.9": 20348.967
+        },
+        "cpu_us_req": 143.923,
+        "peak_kib": 7296
+      },
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.307618,
+        "rps": 4894.39,
+        "latency_us": {
+          "p50": 6046.536,
+          "p95": 11440.365,
+          "p99": 14316.849,
+          "p99.9": 18557.211
+        }
+      }
+    },
+    {
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.357966,
+        "rps": 4712.93,
+        "latency_us": {
+          "p50": 6304.634,
+          "p95": 11909.821,
+          "p99": 15051.392,
+          "p99.9": 19665.951
+        }
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.413438,
+        "rps": 4527.97,
+        "latency_us": {
+          "p50": 6465.333,
+          "p95": 12759.24,
+          "p99": 16183.478,
+          "p99.9": 21022.102
+        },
+        "cpu_us_req": 145.969,
+        "peak_kib": 7552
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.391863,
+        "rps": 2675.74,
+        "latency_us": {
+          "p50": 11126.886,
+          "p95": 21206.685,
+          "p99": 26589.667,
+          "p99.9": 32904.703
+        },
+        "cpu_us_req": 124.109,
+        "peak_kib": 7424
+      },
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.276323,
+        "rps": 2811.55,
+        "latency_us": {
+          "p50": 10564.069,
+          "p95": 20210.629,
+          "p99": 25316.359,
+          "p99.9": 33541.41
+        }
+      }
+    },
+    {
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.360215,
+        "rps": 2711.62,
+        "latency_us": {
+          "p50": 10921.205,
+          "p95": 21144.367,
+          "p99": 26252.197,
+          "p99.9": 34623.901
+        }
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.420273,
+        "rps": 2644.33,
+        "latency_us": {
+          "p50": 11138.023,
+          "p95": 21343.105,
+          "p99": 26842.265,
+          "p99.9": 33475.102
+        },
+        "cpu_us_req": 126.598,
+        "peak_kib": 7552
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.407511,
+        "rps": 4547.04,
+        "latency_us": {
+          "p50": 6436.858,
+          "p95": 12566.037,
+          "p99": 15855.891,
+          "p99.9": 20240.822
+        },
+        "cpu_us_req": 145.572,
+        "peak_kib": 7552
+      },
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.372257,
+        "rps": 4663.85,
+        "latency_us": {
+          "p50": 6266.199,
+          "p95": 12139.612,
+          "p99": 15528.076,
+          "p99.9": 19549.365
+        }
+      }
+    },
+    {
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.365779,
+        "rps": 4685.97,
+        "latency_us": {
+          "p50": 6343.137,
+          "p95": 11975.476,
+          "p99": 15418.686,
+          "p99.9": 18488.146
+        }
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.484346,
+        "rps": 4311.66,
+        "latency_us": {
+          "p50": 6844.029,
+          "p95": 13104.129,
+          "p99": 16187.737,
+          "p99.9": 20668.976
+        },
+        "cpu_us_req": 149.271,
+        "peak_kib": 7552
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.413264,
+        "rps": 2652.01,
+        "latency_us": {
+          "p50": 11140.155,
+          "p95": 21580.338,
+          "p99": 27587.193,
+          "p99.9": 34309.45
+        },
+        "cpu_us_req": 124.148,
+        "peak_kib": 7680
+      },
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.346642,
+        "rps": 2727.3,
+        "latency_us": {
+          "p50": 10836.163,
+          "p95": 20522.251,
+          "p99": 25810.518,
+          "p99.9": 32042.432
+        }
+      }
+    },
+    {
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.308932,
+        "rps": 2771.84,
+        "latency_us": {
+          "p50": 10725.301,
+          "p95": 20348.15,
+          "p99": 25151.878,
+          "p99.9": 31459.287
+        }
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.376565,
+        "rps": 2692.96,
+        "latency_us": {
+          "p50": 10867.34,
+          "p95": 21233.969,
+          "p99": 26641.959,
+          "p99.9": 34501.415
+        },
+        "cpu_us_req": 123.862,
+        "peak_kib": 7552
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.46549,
+        "rps": 4367.14,
+        "latency_us": {
+          "p50": 6728.081,
+          "p95": 13106.581,
+          "p99": 16882.694,
+          "p99.9": 22125.654
+        },
+        "cpu_us_req": 151.989,
+        "peak_kib": 7424
+      },
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.328652,
+        "rps": 4816.91,
+        "latency_us": {
+          "p50": 6091.963,
+          "p95": 11720.441,
+          "p99": 14616.088,
+          "p99.9": 18353.174
+        }
+      }
+    },
+    {
+      "separate_direct": {
+        "completed": 6400,
+        "load_seconds": 1.458112,
+        "rps": 4389.24,
+        "latency_us": {
+          "p50": 6659.583,
+          "p95": 13097.328,
+          "p99": 16711.558,
+          "p99.9": 20997.652
+        }
+      },
+      "separate_proxy": {
+        "completed": 6400,
+        "load_seconds": 1.465062,
+        "rps": 4368.42,
+        "latency_us": {
+          "p50": 6803.125,
+          "p95": 12915.858,
+          "p99": 16536.741,
+          "p99.9": 20184.306
+        },
+        "cpu_us_req": 151.258,
+        "peak_kib": 7296
+      },
+      "shared_proxy": {
+        "completed": 6400,
+        "load_seconds": 2.428574,
+        "rps": 2635.29,
+        "latency_us": {
+          "p50": 11229.253,
+          "p95": 21821.351,
+          "p99": 27454.58,
+          "p99.9": 34595.263
+        },
+        "cpu_us_req": 126.268,
+        "peak_kib": 7552
+      },
+      "shared_direct": {
+        "completed": 6400,
+        "load_seconds": 2.332052,
+        "rps": 2744.36,
+        "latency_us": {
+          "p50": 10755.2,
+          "p95": 20791.838,
+          "p99": 26390.373,
+          "p99.9": 32634.285
+        }
+      }
+    }
+  ]
+}

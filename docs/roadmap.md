@@ -1,10 +1,10 @@
 # Pylartes Proxy Strategic Roadmap & Delivery Gates
 
-**Last Updated:** 2026-12-30  
+**Last Updated:** 2026-12-31<br>
 **Implementation Reference:** Rust (`pylartes` crate/binary; Blood remains an isolated experimental track under `experiments/blood/` per [ADR 001](decisions.md))  
 **Status Taxonomy:** `Proposed` · `Planned` · `Blocked` · `In progress` · `Verified` · `Completed`
 
-> **Phase 2 Preservation Rule:** Phase 2 security hardening and performance validation are **temporarily paused** due to Codex usage limits in `[Secure proxy performance architecture]`; Phase 2 is **not completed or cancelled**. **M0 (Phase 2 completion) must pass its exit gates before any M1–M6 production implementation begins.**
+> Phase 2 security hardening and performance validation resumed on 2026-12-31. **M0 (Phase 2 completion) must pass its exit gates before any M1–M6 production implementation begins.**
 
 ---
 
@@ -32,9 +32,9 @@ Pylartes Proxy is evolving from a hardened Rust forward proxy into a **cloud-nat
 4. Redacted stderr telemetry and counters, policy property tests, parser fuzz harness, local TLS/scanner fixtures, CI, and container recipe.
 5. Five isolated Blood vs. Rust comparison kernels (`experiments/blood/`) confirming Rust as the production reference ([ADR 001](decisions.md)).
 
-### Phase 2 · Hardening Review (Tracked as M0) — `In progress` *(Temporarily Paused)*
+### Phase 2 · Hardening Review (Tracked as M0) — `In progress`
 
-The [Phase 2 result register](phase2-results.md), [security audit](security-audit.md), [performance analysis](performance-analysis.md), [ADR 006](adr/006-framing-reload-and-trust.md), and [ADR 007](adr/007-measured-buffers-and-probes.md) record completed local hardening (generation retirement on reload, idle-origin surplus rejection, `inspection_ca` chain verification, `clamd` single-reply and version fencing, `h11` differential security tests, overlapping `clamd` probes, and measured relay/TLS buffers) alongside remaining blocked exit gates (dedicated hardware p99.9 tails, live Linux Docker host container validation, and unresolved integrated AV & 32-client tail regressions).
+The [Phase 2 result register](phase2-results.md), [security audit](security-audit.md), [performance analysis](performance-analysis.md), [ADR 006](adr/006-framing-reload-and-trust.md), and [ADR 007](adr/007-measured-buffers-and-probes.md) record completed local hardening (generation retirement on reload, idle-origin surplus rejection, `inspection_ca` chain verification, `clamd` single-reply and version fencing, `h11` differential security tests, overlapping `clamd` probes, and measured relay/TLS buffers) and the follow-up failure and latency tests. Live container validation, authoritative tail measurements, isolated scanner termination and per-tenant fairness are still release blockers.
 
 ---
 
@@ -67,10 +67,10 @@ Non-destructive release-engineering workstream running in parallel without block
 - **Objective:** Close all remaining Phase 2 hardening, container validation, and dedicated-hardware performance baseline blockers to establish a verified security and performance baseline before adding new platform capabilities.
 - **Dependencies:** Phase 1 (`Completed`); Phase 2 in-progress artifacts ([docs/phase2-results.md](phase2-results.md), [docs/security-audit.md](security-audit.md), [docs/performance-analysis.md](performance-analysis.md)).
 - **Implementation tasks:**
-  - Complete remaining P0 protocol, trust-rotation, and differential framing edge cases (connection-state transitions, cancellation during partial writes, TLS alert handling).
-  - Complete P0 tenant/resource isolation validation (per-tenant capacity quotas, daemon death during `INSTREAM`, hard YARA worker termination, snapshot churn recovery).
+  - Extend the tested protocol transitions to full conformance coverage. The local suite now checks pipelined truncation, cancellation during inspected output, fatal TLS alerts and repeated valid and invalid trust rotations.
+  - Verify per-tenant capacity limits and hard YARA worker termination. Repeat real daemon death and replacement, byte-pressure recovery and snapshot churn under sustained multi-tenant load.
   - Execute live Linux Docker validation (`tests/container.sh`, Trivy scan, UID 65532 secret mounts/rotation).
-  - Investigate and explain Phase 2 tail regressions (integrated 1 MiB AV p99 rise 5.42 -> 6.23 ms, 32-client HTTP p99 25.33 ms, two-probe `clamd` socket demand, tunnel context switches).
+  - Repeat [the origin placement and daemon timing controls](performance-analysis.md) on dedicated hosts. Attribute remaining integrated AV and HTTP tails, probe socket demand and tunnel context switches before approving any regression.
   - Capture dedicated-hardware P50/P95/P99/P99.9 baselines (≥100,000 observations per gated p99.9 cell, 7 paired repetitions, open-loop + closed-loop mixes, allocation profiles).
 - **Acceptance criteria:**
   - Zero unresolved critical or high-severity security findings within release scope.
@@ -82,7 +82,7 @@ Non-destructive release-engineering workstream running in parallel without block
 - **Performance budgets:** Meets provisional warm-path budgets in [docs/performance-budget.md](performance-budget.md) (HTTP added p50 <500 µs / p99 <2 ms; CONNECT p50 <1 ms / p99 <3 ms; inspected TLS p50 <2 ms / p99 <5 ms) with regressions either fixed or explicitly accepted via ADR.
 - **Security risks:** Request smuggling on edge transitions, cross-tenant state leakage on reload, scanner fail-open under saturation, stale AV signature race, unvalidated container runtime posture.
 - **Exit gates:** Signed-off [docs/phase2-results.md](phase2-results.md) & [docs/security-audit.md](security-audit.md) with zero Critical/High open issues; green Linux Docker CI; recorded dedicated baseline JSONs.
-- **Status:** `In progress` *(Paused pending Codex quota reset; must complete before M1)*
+- **Status:** `In progress` — local evidence expanded on 2026-12-31. Release sign-off remains pending.
 
 ---
 

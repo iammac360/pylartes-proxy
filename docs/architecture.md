@@ -1,6 +1,6 @@
 # Pylartes architecture · Phase 2
 
-Review date 2026-12-30. The [audit](security-audit.md) maps these boundaries to code. [Delivery gates](roadmap.md) and the [measurement contract](performance.md) separate the first executable subset from future capabilities.
+Review updated 2026-12-31. The [audit](security-audit.md) maps these boundaries to code. [Delivery gates](roadmap.md) and the [measurement contract](performance.md) separate the first executable subset from future capabilities.
 
 ## Trust and execution boundaries
 
@@ -44,7 +44,7 @@ Ingress remains loopback only. Deploy as a non-root sidecar, one instance per tr
 
 ### Framing, rotation and cancellation
 
-The HTTP parser is httparse with a restrictive framing policy described by [ADR 006](adr/006-framing-reload-and-trust.md). Read CRLF-delimited heads up to 16 KiB and 64 fields. Process one exchange at a time per client. Reject unsolicited buffered response bytes and monitor the idle origin before sending another request. Bodyless responses and resets force close. Errors after committing a hop can only close that stream. The data plane never buffers an entire tunnel.
+The HTTP parser is httparse with a restrictive framing policy described by [ADR 006](adr/006-framing-reload-and-trust.md). Read CRLF-delimited heads up to 16 KiB and 64 fields. Process one exchange at a time per client. Reject unsolicited buffered response bytes and monitor the idle origin before sending another request. Bodyless responses and resets force close. Errors after committing a hop can only close that stream. The data plane never buffers an entire tunnel. The [M0 transition tests](security-audit.md#follow-up-validation--2026-12-31) exercise a truncated response with a queued request, cancellation after a verdict and a fatal alert after CONNECT.
 
 Accept only a fully checked candidate with unchanged listener and limits. Atomically swap it and notify retired sessions. Stop idle requests and opaque relays, reject stale cache hits, and check again before each body or header release. A release already admitted may finish. An in-flight CPU worker keeps its owned memory and worker permits. Defer another candidate while an old session generation drains. Separate tenants never share verdicts or upstream sockets. No background reconciliation or automatic retry occurs.
 

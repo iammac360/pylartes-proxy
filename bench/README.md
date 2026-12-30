@@ -2,6 +2,10 @@
 
 These are engineering diagnostics from a shared WSL2 host. They cannot establish a production SLO, a stable p99.9 or a lead over another proxy. See the [measurement contract](../docs/performance.md) and [Blood comparison](../experiments/blood/README.md).
 
+## M0 follow-up · 2026-12-31
+
+The [Pylartes rerun](results/m0/matrix.json) records source, harness and executable digests after the rename. Earlier Phase 2 reports describe the original builds. The current [test and measurement register](../docs/phase2-results.md) separates these results. [Reproduction commands](../benches/README.md#m0-follow-up-controls) cover the [32-client direct and proxy control](results/m0/closed.json), [fixed schedule](results/m0/paced.json), [ClamAV protocol timings](results/m0/clamd.json) and [integrated AV load](results/m0/av-load.json). Compare cases within the same trial. They share hardware and cannot certify an SLO.
+
 ## Phase 2 evidence
 
 See the [performance analysis](../docs/performance-analysis.md), [security and test register](../docs/phase2-results.md), [original reproduction](results/phase2/original.json), [final matrix](results/phase2/final.json), [allocation comparison](results/phase2/alloc.json) and [language rerun](results/phase2/blood.json). The updated runner adds TLS with AV, YARA and both engines, TCP setup, the first request, per-stage histogram differences, process context switches and first-scan service. Before/after attribution uses the [focused trials](../benches/README.md). [Peer configurations](peers/README.md) are awaiting qualification.
@@ -36,7 +40,7 @@ python3 bench/check.py --clamd
 python3 bench/run.py --clamd --samples 1000 --large-samples 60 --repeats 3 > /tmp/proxy.json
 cargo build --locked --release --features loopback-lab,alloc-stats
 python3 bench/run.py --clamd --samples 500 --large-samples 40 > /tmp/allocations.json
-cargo build --locked --release
+cargo build --locked --release --no-default-features
 ```
 
 Omit `--clamd` to skip AV timings and saturation. The stand-in is never used for AV performance. The harness starts private loopback origins with TCP_NODELAY, fresh short-lived EC certificates, separate origin and inspection roots, and optional clamd over a temporary Unix socket. The proxy uses Tokio 1.55.1, rustls 0.23.49 with AWS-LC, HTTP/1.1, a 2 MiB body limit and the remaining [default limits](../config.example.toml). TLS verification stays on. Lab DNS maps only origin.test to IPv4 loopback. Every measurement uses a fresh proxy process and a single-tenant policy. The lab fixture config, literal rule, signature database and TLS generator are in [lab.py](lab.py). The [runner](run.py) records digests including the file names and content of the source, harness and binary.
@@ -62,7 +66,7 @@ The origin returns synthetic PDF-like or PNG-like prefix data, not complete docu
 
 Run `python3 -m unittest discover -s bench` to exercise regression logic. Hosted CI checks correctness and smoke workloads. The manual workflow needs the repository variable PYLARTES_PERF_ENABLED set to 1 and a trusted, dedicated Linux x64 runner labeled pylartes-benchmark. Prepare an independently reviewed baseline at `/var/lib/pylartes-benchmark/reviewed.json` with the same command as the workflow and PYLARTES_DEDICATED=1. Keep it read-only for the CI user. Never set this flag on shared hosts. Compare via `python3 bench/gate.py BASELINE CANDIDATE`.
 
-The gate requires matching environment, options, harness, engine versions and at least seven paired repetitions. It resamples per-run relative changes 2,000 times. It flags deterioration only when the lower 95% bootstrap bound exceeds 10%. A near-zero allocation baseline with a nonpositive observation uses an absolute threshold of 0.10 extra calls/request. Other nonpositive references are skipped. The p99.9 gate needs at least 100,000 observations per load cell. The default workflow records that percentile for diagnostics only. The workflow also compares a separate instrumented run against /var/lib/pylartes-benchmark/alloc.json. Both reviewed baseline files must match their respective harness, versions and options. The committed short WSL results are ineligible as a gate baseline.
+The gate requires matching environment, options, harness, engine versions, payload sizes, sample counts and at least seven paired repetitions. Failure counters must be present and zero. Before comparing, the gate verifies that completed requests equal paired samples times concurrency, throughput and the ordered load quantiles are positive and finite, measured metrics are finite, and scan counts or warm-cache hits match the workload. It resamples per-run relative changes 2,000 times. It flags deterioration only when the lower 95% bootstrap bound exceeds 10%. A near-zero allocation baseline with a nonpositive observation uses an absolute threshold of 0.10 extra calls/request. Other nonpositive references are skipped. The p99.9 gate needs at least 100,000 observations per load cell. The default workflow records that percentile for diagnostics only. The workflow also compares a separate instrumented run against /var/lib/pylartes-benchmark/alloc.json. Both reviewed baseline files must match their respective harness, versions and options. The committed short WSL results are ineligible as a gate baseline.
 
 Run parser fuzzing separately using cargo-fuzz 0.13.2 and nightly Rust.
 

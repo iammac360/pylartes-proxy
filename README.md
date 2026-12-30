@@ -20,20 +20,20 @@ Use a recent stable Rust toolchain (tested with 1.100.1), a C/C++ build toolchai
 cargo test --locked
 cargo build --locked --release --features loopback-lab
 python3 bench/check.py
-python3 -m venv /tmp/pylartes-tests
-/tmp/pylartes-tests/bin/pip install --require-hashes -r tests/requirements.txt
-/tmp/pylartes-tests/bin/python tests/security.py
+python3 -m venv .venv-test
+.venv-test/bin/pip install --require-hashes -r tests/requirements.txt
+.venv-test/bin/python tests/security.py
 python3 bench/run.py --samples 100 --large-samples 10 --concurrency 4
 ```
 
-With ClamAV 1.5.5 available as `clamd`, run `python3 bench/check.py --clamd` for an additional real-daemon pass. It uses an isolated socket, temporary database and two test-only signatures, including one for the harmless EICAR record. The default protocol double only tests failures and framing. See [benchmark details](bench/README.md) for measurements.
+With ClamAV 1.5.5 available as `clamd`, run `python3 bench/check.py --clamd` for an additional real-daemon pass. It uses an isolated socket, temporary database and two test-only signatures, including one for the harmless EICAR record. The real-daemon suite deliberately stops its own disposable clamd mid-upload and checks recovery with a replacement. It never targets an operator service. The default suite uses a protocol double. See [benchmark details](bench/README.md) for measurements.
 
 ## Run the normal binary
 
 Rebuild without the lab feature. Cargo uses the same executable path for both builds. Confirm `lab=false` in the startup line. Run as an unprivileged user in a private network namespace. Proxy authorization travels in cleartext on the loopback hop, including before CONNECT. Do not expose this listener through an unprotected port forward.
 
 ```sh
-cargo build --locked --release
+cargo build --locked --release --no-default-features
 umask 077
 python3 - <<'PY'
 from pathlib import Path

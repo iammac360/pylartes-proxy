@@ -10,3 +10,4 @@ __pycache__/
 /bench/runs/
 /experiments/blood/out/
 /.ruff_cache/
+/.venv-test/

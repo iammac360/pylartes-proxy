@@ -3,7 +3,7 @@
 **Assessment Date:** 2026-12-30  
 **Project Name:** **Pylartes Proxy** (`pylartes` crate/binary; dual-licensed `MIT OR Apache-2.0`)  
 **Repository:** `iammac360/pylartes-proxy` (**PUBLIC** as of 2026-12-30 with active PR-only `main` ruleset)  
-**Engineering Maturity:** **Engineering Preview (Phase 2 / M0 paused due to Codex usage limits — NOT production-ready for `0.1.0` release yet)** — Strategic milestones M0–M6 are tracked in [docs/roadmap.md](roadmap.md).
+**Engineering Maturity:** **Engineering Preview (Phase 2 / M0 in progress, `0.1.0` release blocked)** — Strategic milestones M0–M6 are tracked in [docs/roadmap.md](roadmap.md).
 
 ---
 
@@ -12,7 +12,7 @@
 Verified via repository inspection and development tracking records:
 
 - **Phase 1 vertical slice:** Complete (loopback HTTP/1.1 forwarding, opaque and inspected CONNECT with `rustls`/`aws-lc-rs`, YARA-X literal rules + scoped FIFO cache, external `clamd` Unix-socket adapter, atomic `SIGHUP` reload, structured telemetry, parser fuzz harness, isolated Blood kernel experiments).
-- **Phase 2 hardening & performance (M0):** **Temporarily paused** (not completed or cancelled) due to temporary upstream tooling usage limits. Core Phase 2 controls implemented locally include session retirement on reload, idle origin surplus-byte rejection, independent `inspection_ca` chain verification, `clamd` single-reply and version fencing, hardened RFC 9112 parsing with `h11` differential tests, overlapping `clamd` probes, and measured relay/TLS buffers ([ADR 006](adr/006-framing-reload-and-trust.md), [ADR 007](adr/007-measured-buffers-and-probes.md)). M0 must pass its exit gates before any M1–M6 implementation begins ([docs/roadmap.md](roadmap.md)).
+- **Phase 2 hardening & performance (M0):** Resumed 2026-12-31. The [M0 validation record](phase2-results.md) identifies the remaining gates. Core Phase 2 controls implemented locally include session retirement on reload, idle origin surplus-byte rejection, independent `inspection_ca` chain verification, `clamd` single-reply and version fencing, hardened RFC 9112 parsing with `h11` differential tests, overlapping `clamd` probes, and measured relay/TLS buffers ([ADR 006](adr/006-framing-reload-and-trust.md), [ADR 007](adr/007-measured-buffers-and-probes.md)). M0 must pass its exit gates before any M1–M6 implementation begins ([docs/roadmap.md](roadmap.md)).
 - **Strategic roadmap amendment (2026-12-30):** Documented M0–M6 milestones, WebAssembly Component Model plugin architecture ([docs/plugin-architecture.md](plugin-architecture.md), [ADR 008](adr/008-wasm-component-plugin-model.md)), multi-engine/intelligence/sandbox detection roadmap ([docs/detection-roadmap.md](detection-roadmap.md), [ADR 009](adr/009-multi-engine-verdict-aggregation.md), [ADR 010](adr/010-isolated-behavioural-analysis-workers.md)), statistical evaluation methodology ([docs/detection-evaluation.md](detection-evaluation.md), [ADR 011](adr/011-detection-evaluation-and-calibration.md)), and performance budgets ([docs/performance-budget.md](performance-budget.md)).
 
 ---
@@ -22,7 +22,7 @@ Verified via repository inspection and development tracking records:
 ### 2.1 Audit Scope & Tools
 
 - **Scope inspected:** Complete working tree (`src/`, `tests/`, `bench/`, `benches/`, `fuzz/`, `experiments/blood/`, `docs/`, `Dockerfile`, `.github/`, `config.example.toml`, `README.md`), Git configuration, GitHub remote (`iammac360/aegisproxy` — 0 pushed commits, 0 workflow runs), and all 4 local Git checkpoint refs under `refs/t3/orchestration-v2/checkpoints/...`.
-- **Tooling note:** `gitleaks` and `trufflehog` are not installed on this local host. A deterministic pattern and high-entropy scanner (`python3`) inspected all non-binary files in the working tree and all reachable blobs in local Git refs. **Recommendation:** Run `gitleaks` (configured in `.github/workflows/security.yml`) on the first push to the private repository before changing visibility to public.
+- **Local scanning.** The initial pattern and entropy scan covered non-binary working files and blobs reachable from local refs. On 2026-12-31, Gitleaks 8.30.1 also scanned the current branch history from HEAD and a snapshot of tracked and non-ignored working files. Neither Gitleaks scan reported findings. This excludes ignored files and unrelated local refs.
 
 ### 2.2 Findings Summary (All Values Redacted / Verified Safe)
 
@@ -32,7 +32,7 @@ Verified via repository inspection and development tracking records:
 | SEC-02 | `src/http.rs:407` & 3 T3 checkpoint refs | Synthetic email-like string | **Informational (False Positive)** | Unit test URL `http://user@x.test/` testing userinfo rejection. | None required. |
 | SEC-03 | Local `.git/refs/t3/orchestration-v2/checkpoints/*` | Non-standard local Git refs | **Low (Hygiene)** | 4 T3 checkpoint commits authored by `T3 Code <t3code@users.noreply.github.com>`. No secrets or personal emails found in blobs or metadata. | Push only `refs/heads/main` (never `git push --mirror` or `--all`) so internal T3 checkpoint refs stay strictly local. |
 | SEC-04 | Working tree untracked caches | Build/tool caches | **Low (Hygiene)** | Untracked `.ruff_cache/`, `bench/__pycache__/`, `fuzz/corpus/`, `fuzz/artifacts/`, `experiments/blood/out/` exist locally. `.gitignore` ignores most, but `.ruff_cache/` is not currently listed in `.gitignore`. | Add `.ruff_cache/` to `.gitignore` and verify `git status` is clean before initial commit. |
-| SEC-05 | Local host tooling | Missing local secret scanner | **Medium (Verification Gap)** | `gitleaks` / `trufflehog` were not installed locally; pattern scan passed with 0 secret hits, but an established scanner has not yet run over the final committed tree. | Run `.github/workflows/security.yml` (`gitleaks-action`) on the private repo before making it public. |
+| SEC-05 | Local host tooling | Initial local secret scan gap | **Resolved locally** | Gitleaks 8.30.1 reported no findings on the branch history or working snapshot on 2026-12-31. | Keep the hosted Gitleaks check for every proposed change and verify the release revision. |
 
 **Secret Discovery Result:** **0 exposed credentials, API keys, private certificates, CA private keys, SSH keys, cloud tokens, personal emails, local usernames, or internal endpoints discovered** in the working tree or local Git objects. No credential revocation or Git history rewrite is required.
 
