@@ -1,6 +1,6 @@
 # Project Rebranding Plan
 
-**Status:** **APPROVED & RENAMED (LOCAL + PRIVATE REMOTE)** — Project owner approved **Pylartes** (`pylartes` crate/binary, **Pylartes Proxy** T3 project, `iammac360/pylartes-proxy` private GitHub repository) and dual **MIT OR Apache-2.0** licensing on 2026-12-30. Repository remains **private** and local directory stays at `/home/marks/.t3/projects/aegisproxy` for now.  
+**Status:** **APPROVED & RENAMED (LOCAL + PRIVATE REMOTE)** — Project owner approved **Pylartes** (`pylartes` crate/binary, **Pylartes Proxy** T3 project, `iammac360/pylartes-proxy` private GitHub repository) and dual **MIT OR Apache-2.0** licensing on 2026-12-30. Repository initially remained **private** and local workspace directory migration was deferred to a local-only operational step.  
 **Assessment Date:** 2026-12-30  
 **Approved Project Name:** **Pylartes** (`pylartes`; formerly working-titled AegisProxy)  
 **Target Identity:** Extensible open-source network security and malware inspection platform in Rust
@@ -90,13 +90,13 @@ Following the initial technical shortlist (`Fendgate` ranked #1), the project ow
 
 | Item | Verified Current State |
 |---|---|
-| Local workspace path | `/home/marks/.t3/projects/aegisproxy` |
+| Local workspace path | `<workspace-root>/aegisproxy` |
 | Git status | Unborn `main` branch (no commits yet; Phase 2 work actively completing in workspace) |
-| Git worktrees | Single main worktree (`/home/marks/.t3/projects/aegisproxy`) |
+| Git worktrees | Single main worktree (`<workspace-root>/aegisproxy`) |
 | Git remotes | `origin -> git@github.com:iammac360/aegisproxy.git` (currently private, empty remote, 0 branches) |
 | Local checkpoint refs | 4 internal T3 checkpoint refs under `refs/t3/orchestration-v2/checkpoints/...` |
-| T3 Project ID | `0978b802-be17-4b04-978f-1fa17dabfcab` (`title: "AegisProxy"`, `workspaceRoot: "/home/marks/.t3/projects/aegisproxy"`) |
-| Active T3 threads | 2 threads (`cd5fcff1-...` release prep; `611942eb-...` Phase 2 performance/hardening) |
+| T3 Project ID | `<local-project-id>` (`title: "AegisProxy"`, `workspaceRoot: "<workspace-root>/aegisproxy"`) |
+| Active T3 threads | 2 local workspace threads (release prep; Phase 2 performance/hardening) |
 | Supported T3 rename API | `t3_project_update` supports updating `title`, `workspaceRoot`, `faviconPath`, and `trackedFolders` without touching internal T3 SQLite databases! |
 
 ### 4.2 Supported T3 Project Rename Procedure (Preserving Conversations & Worktrees)
@@ -104,8 +104,8 @@ Following the initial technical shortlist (`Fendgate` ranked #1), the project ow
 Do **not** edit internal T3 databases directly. After approval:
 1. Ensure all active T3 threads in this project are idle (no running turns).
 2. Create a recoverable backup of the repository (`git bundle` after initial commit or `tar` snapshot outside the workspace).
-3. If renaming the local directory from `/home/marks/.t3/projects/aegisproxy` to `/home/marks/.t3/projects/<new-name>`, verify no active processes hold open handles, move the folder, and call `t3_project_update(projectId="0978b802-be17-4b04-978f-1fa17dabfcab", title="<NewName>", workspaceRoot="/home/marks/.t3/projects/<new-name>", faviconPath="/home/marks/.t3/projects/<new-name>/assets/icon.svg")`.
-4. Alternatively, keep the local folder path temporarily while updating `title` via `t3_project_update` first, and test that existing T3 threads (`611942eb-...`, `cd5fcff1-...`) reopen cleanly.
+3. If renaming the local directory from `<workspace-root>/aegisproxy` to `<workspace-root>/<new-name>`, verify no active processes hold open handles, move the folder, and call `t3_project_update(projectId="<local-project-id>", title="<NewName>", workspaceRoot="<workspace-root>/<new-name>", faviconPath="<workspace-root>/<new-name>/assets/icon.svg")`.
+4. Alternatively, keep the local folder path temporarily while updating `title` via `t3_project_update` first, and test that existing workspace threads reopen cleanly.
 
 ### 4.3 Codebase Reference Inventory (Verified via `rg -i aegis`)
 
@@ -132,18 +132,18 @@ Every identifier category to update once the final name `<newname>` (`<NEWNAME>`
 - Renamed Rust packages (`pylartes`, `pylartes-fuzz`), lockfiles (`Cargo.lock`, `fuzz/Cargo.lock`), CLI usage, tests, container recipe & scripts, Prometheus metric prefix (`pylartes_*`), CI variables (`PYLARTES_PERF_ENABLED`, `PYLARTES_DEDICATED`, `pylartes-benchmark`), and documentation.
 - Updated `src/http.rs` to strip `x-pylartes-tenant` **while retaining** `x-aegis-tenant` stripping for defense-in-depth during transition; documented all breaking renames in `CHANGELOG.md`.
 - Added dual `LICENSE-MIT` and `LICENSE-APACHE` files and `license = "MIT OR Apache-2.0"` SPDX metadata to `Cargo.toml` and `fuzz/Cargo.toml`.
-- Updated T3 project display title to `Pylartes Proxy` via supported `t3_project_update` (keeping `workspaceRoot` at `/home/marks/.t3/projects/aegisproxy`).
+- Updated T3 project display title to `Pylartes Proxy` via supported `t3_project_update` (keeping local `workspaceRoot` unchanged).
 - Renamed private GitHub repository `iammac360/aegisproxy` -> `iammac360/pylartes-proxy` (kept `private: true`), updated local `origin` (`git@github.com:iammac360/pylartes-proxy.git`), and updated `.github/ISSUE_TEMPLATE/config.yml` links.
 
 ### 5.2 Rollback Plan
 
 Because no Git commits were pushed, no Git history was rewritten, and the workspace directory and remote repository were left intact, full rollback is immediate and lossless:
 
-1. **Revert T3 display title (if desired):** Call `t3_project_update(projectId="0978b802-be17-4b04-978f-1fa17dabfcab", title="AegisProxy")`.
+1. **Revert T3 display title (if desired):** Call `t3_project_update(projectId="<local-project-id>", title="AegisProxy")`.
 2. **Restore pre-rename files from backup archive:** Extract the verified pre-rename backup archive (`aegisproxy-pre-rename-backup.tar.gz`) into a clean verification directory first, confirm checksums/contents, then restore modified files (preserving `.git/refs/t3/*` untouched) and remove newly added `LICENSE-MIT` / `LICENSE-APACHE` if reverting licensing.
 3. **Re-verify baseline:** Run `cargo test --locked` and `python3 bench/check.py` against the restored tree.
 
 ### 5.3 Remaining Optional / Deferred Actions
 
-- Optionally move local workspace directory from `/home/marks/.t3/projects/aegisproxy` to `/home/marks/.t3/projects/pylartes-proxy` when all T3 threads are idle and update `workspaceRoot` + `faviconPath` via `t3_project_update`.
+- Optionally move local workspace directory from `<workspace-root>/aegisproxy` to `<workspace-root>/pylartes-proxy` when all T3 threads are idle and update `workspaceRoot` + `faviconPath` via `t3_project_update`.
 - Optionally transfer `iammac360/pylartes-proxy` to a dedicated GitHub organization (`pylartes-sec` or `pylartes-rs`) if/when expanding into a multi-repo platform.
