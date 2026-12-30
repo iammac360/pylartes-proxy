@@ -1,0 +1,23 @@
+---
+description: "Pylartes Proxy Tier 3 security, networking, and verification reminders for Cursor when editing proxy code, tests, dependencies, container, or CI security files."
+globs:
+  - "src/**/*.rs"
+  - "tests/**"
+  - "fuzz/**"
+  - "Cargo.toml"
+  - "Cargo.lock"
+  - "deny.toml"
+  - "Dockerfile"
+  - "config.example.toml"
+  - ".github/workflows/**"
+alwaysApply: false
+---
+
+# Pylartes Security & Verification Reminder (Cursor)
+
+Root `AGENTS.md` is the canonical baseline (loaded natively by Cursor). When editing matched files:
+
+1. Classify risk per `AGENTS.md` (edits to `src/http.rs`, `src/policy.rs`, `src/proxy.rs`, `src/scan.rs`, `Dockerfile`, or `.github/workflows/` are **Tier 3 — High Risk**).
+2. Preserve fail-closed invariants, RFC 9112 strictness, SSRF DNS/IP validation, TLS verification, and tenant isolation per `docs/architecture.md`.
+3. Never enable `loopback-lab` in production builds (`--no-default-features` must report `lab=false`) and never link `experiments/blood/` into the proxy (ADR 001).
+4. Run the real Pylartes verification commands listed in `AGENTS.md` and `CONTRIBUTING.md` before finishing; report any unrun checks explicitly.
