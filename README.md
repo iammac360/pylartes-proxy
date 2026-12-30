@@ -86,5 +86,3 @@ For D, run a separately confined clamd with an access-controlled Unix socket. Se
 ## License
 
 Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache License, Version 2.0](LICENSE-APACHE), at your option (`MIT OR Apache-2.0`). External `clamd` integrations communicate strictly out-of-process over a Unix domain socket and are not linked into Pylartes.
-
-Created in [T3 Code](https://t3.codes).
