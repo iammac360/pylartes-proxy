@@ -26,7 +26,7 @@
 - [ ] `cargo test --locked`
 - [ ] `python3 bench/check.py` (with `--clamd` if scanner path changed)
 - [ ] `tests/security.py` (if parser, TLS, policy, or reload behavior changed)
-- [ ] `cargo deny check --all-features` / `cargo audit` (if dependencies changed)
+- [ ] `cargo deny --all-features check`, `cargo deny --manifest-path fuzz/Cargo.toml check`, and `cargo audit` (if dependencies changed)
 
 ## Additional Context
 

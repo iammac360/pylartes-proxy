@@ -84,7 +84,7 @@ Total locked Rust graph: **243 crates** in `Cargo.lock` (16 direct + 227 transit
 Never blindly upgrade dependencies. Every dependency update PR must complete:
 
 1. **Release notes & diff review** (verify changelog, new transitive crates, `build.rs` changes, and license changes).
-2. **Advisory review** (`cargo audit`, `cargo deny check --all-features`).
+2. **Advisory review** (`cargo audit`, `cargo deny --all-features check`, `cargo deny --manifest-path fuzz/Cargo.toml check`).
 3. **Compatibility evaluation** (MSRV `1.95`, feature flags, `--no-default-features` production build).
 4. **Lockfile update** (`Cargo.lock` and/or `fuzz/Cargo.lock` committed cleanly).
 5. **Full verification:**

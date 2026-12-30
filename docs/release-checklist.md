@@ -29,7 +29,8 @@ Use this checklist before cutting any public release or release candidate. **No 
   - `python3 -m unittest discover -s bench`
 - [ ] Dependency audits pass with 0 unresolved advisories or license violations:
   - `cargo audit` (root `Cargo.lock` and `fuzz/Cargo.lock`)
-  - `cargo deny check --all-features` (root and `fuzz/Cargo.toml`)
+  - `cargo deny --all-features check` (root)
+  - `cargo deny --manifest-path fuzz/Cargo.toml check` (fuzz)
 - [ ] `Cargo.toml` version and `CHANGELOG.md` release notes updated, including any breaking config/header/metric changes and known engineering limitations.
 
 ---
