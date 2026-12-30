@@ -7,7 +7,7 @@ Use this checklist before cutting any public release or release candidate. **No 
 ## 1. Pre-Release Governance & Naming Gates (First Public Release Only)
 
 - [x] Final project name explicitly approved by project owner (**Pylartes**, [docs/rebranding-plan.md](rebranding-plan.md)).
-- [x] Local Phase B rename completed across crates, binaries, CLI, container, metrics, workflows, docs, and T3 display title (remote repo rename still pending explicit approval).
+- [x] Phase B rename completed across crates, binaries, CLI, container, metrics, workflows, docs, T3 display title (`Pylartes Proxy`), and private GitHub repository (`iammac360/pylartes-proxy`).
 - [x] Explicit dual open-source `LICENSE-MIT` and `LICENSE-APACHE` files added to repository root and `license = "MIT OR Apache-2.0"` set in `Cargo.toml` and `fuzz/Cargo.toml`.
 - [ ] Security contact email / GitHub Private Vulnerability Reporting verified in `SECURITY.md`.
 - [ ] GitHub repository settings hardened: branch protection/ruleset on `main`, required checks, read-only default `GITHUB_TOKEN`, SHA-pinned actions enforced, Dependabot alerts & security updates enabled, `release` and `benchmark` protected environments configured.

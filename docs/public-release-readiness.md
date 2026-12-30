@@ -2,8 +2,8 @@
 
 **Assessment Date:** 2026-12-30  
 **Project Name:** **Pylartes** (`pylartes`; dual-licensed `MIT OR Apache-2.0`)  
-**Repository:** `iammac360/aegisproxy` (currently **PRIVATE**, empty remote, local unborn `main`; remote rename deferred pending explicit approval)  
-**Release Verdict:** **NOT READY FOR PUBLIC PUBLICATION** — Local rebranding (`Pylartes`) and dual licensing (`MIT OR Apache-2.0`) are complete, but publication remains blocked on private GitHub CI execution (including Gitleaks, `cargo-deny`, and live Docker/Trivy validation), remote repo rename approval, and final maintainer sign-off.
+**Repository:** `iammac360/pylartes-proxy` (renamed from `iammac360/aegisproxy`; currently **PRIVATE**, empty remote, local unborn `main`)  
+**Release Verdict:** **NOT READY FOR PUBLIC PUBLICATION** — Local rebranding (`Pylartes`), private remote rename (`iammac360/pylartes-proxy`), T3 project rename (`Pylartes Proxy`), and dual licensing (`MIT OR Apache-2.0`) are complete, but publication remains blocked on private GitHub CI execution (including Gitleaks, `cargo-deny`, and live Docker/Trivy validation) and final maintainer sign-off.
 
 ---
 
@@ -56,10 +56,14 @@ Verified via repository inspection and active T3 workspace telemetry (`[Secure p
 
 ## 4. Phase K: GitHub Repository Security Verification
 
-Verified via live `gh api repos/iammac360/aegisproxy` and `gh api user` on 2026-12-30:
+Verified via live `gh api repos/iammac360/pylartes-proxy` and `gh api user` on 2026-12-30:
 
 - **Account Type:** Personal User account (`iammac360`, `type: "User"`), repository currently `private: true`, `size: 0`.
-- **Current Actions Permissions:** `enabled: true`, `allowed_actions: "all"`, `sha_pinning_required: false`.
+- **Verified Hardening Applied (2026-12-30):**
+  - `actions/permissions`: `enabled: true`, `sha_pinning_required: true`
+  - `actions/permissions/workflow`: `default_workflow_permissions: "read"`, `can_approve_pull_request_reviews: false`
+  - `vulnerability-alerts` (Dependabot alerts & Dependency Graph): **enabled** (`HTTP 204`)
+  - `automated-security-fixes` (Dependabot security updates): **`enabled: true`, `paused: false`**
 
 ### Feature Availability Matrix (Personal Account: Private vs. Public)
 
@@ -83,7 +87,7 @@ Verified via live `gh api repos/iammac360/aegisproxy` and `gh api user` on 2026-
 | # | Release Gate | Status | Evidence / Blocker |
 |---:|---|---|---|
 | 1 | Final name is approved | **PASS** | Project owner explicitly approved **Pylartes** (`pylartes`) on 2026-12-30 ([docs/rebranding-plan.md](rebranding-plan.md)). |
-| 2 | Rename validation passes | **PASS (Local)** | Local Phase B rename completed across crates, binary, headers, metrics, container recipe, CI vars, docs, and T3 project title; formatting, Clippy, Rust tests, loopback checks, security suite, and smoke benchmarks verified. Remote repo rename deferred pending explicit approval. |
+| 2 | Rename validation passes | **PASS** | Local Phase B rename completed across crates, binary, headers, metrics, container recipe, CI vars, docs, and T3 display title (`Pylartes Proxy`); private GitHub repo renamed to `iammac360/pylartes-proxy` and `origin` + issue template links updated. Formatting, Clippy, Rust tests, loopback/clamd checks, security suite, and smoke benchmarks verified. |
 | 3 | Secret scanning passes | **PARTIAL** | Local pattern/PII scan passed (0 secrets). Must run `gitleaks` CI check on private repo before public flip. |
 | 4 | Historical Git review passes | **PASS (with hygiene note)** | 0 secrets/PII across all 4 local T3 checkpoint refs; remote is empty. Push only `main` (exclude `refs/t3/*`). |
 | 5 | Sensitive data removed or remediated | **PASS** | 0 sensitive tenant/internal/credential data found; `/.ruff_cache/` added to `.gitignore`. |
