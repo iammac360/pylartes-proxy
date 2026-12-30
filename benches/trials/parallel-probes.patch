@@ -1,0 +1,17 @@
+--- a/src/scan.rs
++++ b/src/scan.rs
+@@ -461,9 +461,11 @@
+     Ok(s)
+ }
+ async fn clamd(c: &Clam, data: &[u8]) -> Result<()> {
+-    if reply(command(c, b"zPING\0").await?).await? != b"PONG"
+-        || reply(command(c, b"zVERSION\0").await?).await? != c.version.as_bytes()
+-    {
++    let (ping, version) = tokio::try_join!(
++        async { reply(command(c, b"zPING\0").await?).await },
++        async { reply(command(c, b"zVERSION\0").await?).await },
++    )?;
++    if ping != b"PONG" || version != c.version.as_bytes() {
+         return Err(Failure(503));
+     }
+     let mut s = command(c, b"zINSTREAM\0").await?;

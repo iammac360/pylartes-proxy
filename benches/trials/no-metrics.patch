@@ -1,0 +1,325 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -32,7 +32,6 @@
+     while hup.recv().await.is_some() {
+         // Bound live generations even if old clients keep tunnels open.
+         if previous.strong_count() != 0 {
+-            server.metrics.counts.reload_failed.fetch_add(1, Relaxed);
+             server
+                 .metrics
+                 .event("reload rejected previous generation still draining".into());
+@@ -52,12 +51,9 @@
+                     active.load().version
+                 ));
+             }
+-            _ => {
+-                server.metrics.counts.reload_failed.fetch_add(1, Relaxed);
+-                server
+-                    .metrics
+-                    .event("reload rejected invalid candidate or changed listener/limits".into());
+-            }
++            _ => server
++                .metrics
++                .event("reload rejected invalid candidate or changed listener/limits".into()),
+         }
+     }
+     Ok(())
+@@ -111,8 +107,6 @@
+                 let alloc: Option<usize> = None;
+                 server.metrics.event(format!("sample {}",serde_json::json!({
+                     "counts": &*server.metrics.counts, "allocations":alloc,
+-                    "bounds_us": metrics::BOUNDS_US,
+-                    "gauges": server.gauges(&active.load().limits,tasks.len()),
+                 })));
+             },
+             _=interrupt.recv()=>break,
+@@ -149,10 +143,7 @@
+     .await;
+     tasks.shutdown().await;
+     #[cfg(feature = "alloc-stats")]
+-    server.metrics.event(format!("alloc {:?}", ALLOC.stats()));
+-    server
+-        .metrics
+-        .event(format!("final {:?}", server.metrics.counts));
+-    server.metrics.drain().await;
++    eprintln!("alloc {:?}", ALLOC.stats());
++    eprintln!("final {:?}", server.metrics.counts);
+     Ok(())
+ }
+--- a/src/metrics.rs
++++ b/src/metrics.rs
+@@ -20,19 +20,6 @@
+     pub hits: AtomicU64,
+     pub misses: AtomicU64,
+     pub evicted: AtomicU64,
+-    pub tls_bypass: AtomicU64,
+-    pub reload_failed: AtomicU64,
+-    pub yara_failed: AtomicU64,
+-    pub clam_failed: AtomicU64,
+-    pub scan_timeout: AtomicU64,
+-    pub policy: Histogram,
+-    pub exchange: Histogram,
+-    pub tls_upstream: Histogram,
+-    pub tls_downstream: Histogram,
+-    pub yara_queue: Histogram,
+-    pub yara_service: Histogram,
+-    pub clam_queue: Histogram,
+-    pub clam_service: Histogram,
+ }
+ #[derive(Default, Debug, serde::Serialize)]
+ pub struct Stage {
+@@ -50,28 +37,16 @@
+             .fetch_add(service.as_nanos() as u64, Relaxed);
+     }
+ }
+-enum Event {
+-    Line(String),
+-    Drain(tokio::sync::oneshot::Sender<()>),
+-}
+ pub struct Metrics {
+     pub counts: Arc<Counters>,
+-    tx: SyncSender<Event>,
++    tx: SyncSender<String>,
+ }
+ impl Metrics {
+     pub fn start() -> Self {
+         let (tx, rx) = mpsc::sync_channel(1024);
+         std::thread::spawn(move || {
+             for event in rx {
+-                match event {
+-                    Event::Line(line) => {
+-                        use std::io::Write;
+-                        let _ = writeln!(std::io::stderr().lock(), "{line}");
+-                    }
+-                    Event::Drain(done) => {
+-                        let _ = done.send(());
+-                    }
+-                }
++                eprintln!("{event}");
+             }
+         });
+         Self {
+@@ -79,63 +54,9 @@
+             tx,
+         }
+     }
+-    pub async fn drain(&self) {
+-        let (done, flushed) = tokio::sync::oneshot::channel();
+-        if self.tx.try_send(Event::Drain(done)).is_ok() {
+-            let _ = tokio::time::timeout(Duration::from_millis(200), flushed).await;
+-        }
+-    }
+     pub fn event(&self, line: String) {
+-        if self.tx.try_send(Event::Line(line)).is_err() {
++        if self.tx.try_send(line).is_err() {
+             self.counts.lost.fetch_add(1, Relaxed);
+         }
+     }
+ }
+-
+-// Non-cumulative bucket counts. Convert to cumulative counts only on export.
+-pub const BOUNDS_US: [u64; 15] = [
+-    1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 50000, 250000, 1000000,
+-];
+-
+-#[derive(Default, Debug, serde::Serialize)]
+-pub struct Histogram {
+-    bins: [AtomicU64; BOUNDS_US.len() + 1],
+-    ns: AtomicU64,
+-}
+-
+-impl Histogram {
+-    pub fn observe(&self, elapsed: Duration) {
+-        let ns = elapsed.as_nanos() as u64;
+-        let idx = BOUNDS_US.partition_point(|limit| limit * 1000 < ns);
+-        self.ns.fetch_add(ns, Relaxed);
+-        self.bins[idx].fetch_add(1, Relaxed);
+-    }
+-
+-    pub fn timer(&self) -> Timer<'_> {
+-        Timer(self, std::time::Instant::now())
+-    }
+-}
+-
+-#[must_use]
+-pub struct Timer<'a>(&'a Histogram, std::time::Instant);
+-
+-impl Drop for Timer<'_> {
+-    fn drop(&mut self) {
+-        self.0.observe(self.1.elapsed());
+-    }
+-}
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-    #[test]
+-    fn histogram_boundaries() {
+-        let h = Histogram::default();
+-        for nanos in [0, 1000, 1001, 1_000_000_001] {
+-            h.observe(Duration::from_nanos(nanos));
+-        }
+-        assert_eq!(h.bins[0].load(Relaxed), 2);
+-        assert_eq!(h.bins[1].load(Relaxed), 1);
+-        assert_eq!(h.bins[BOUNDS_US.len()].load(Relaxed), 1);
+-    }
+-}
+--- a/src/proxy.rs
++++ b/src/proxy.rs
+@@ -51,16 +51,6 @@
+             pipeline: Pipeline::new(l),
+         }
+     }
+-    pub fn gauges(&self, l: &Limits, active: usize) -> serde_json::Value {
+-        serde_json::json!({
+-            "active_connections":active,
+-            "in_flight":l.requests-self.requests.available_permits(),
+-            "dns":l.dns-self.dns.available_permits(),
+-            "handshakes":l.handshakes-self.handshakes.available_permits(),
+-            "buffered_bytes":l.buffered_bytes-self.pipeline.available_bytes(),
+-            "buffer_limit_bytes":l.buffered_bytes,
+-        })
+-    }
+     async fn finish<W: AsyncWrite + Unpin>(&self, client: &mut W, result: Result<()>) {
+         let Err(Failure(code)) = result else {
+             return;
+@@ -106,9 +96,7 @@
+         }
+         let permit = self.requests.try_acquire().map_err(|_| Failure(503))?;
+         let req = http::request(&buf.request, Form::Proxy, &mut buf.wire)?;
+-        let policy_timer = self.metrics.counts.policy.timer();
+         let (tenant, route) = cfg.select(&req)?;
+-        drop(policy_timer);
+         let session = Session { cfg, tenant, route };
+         self.metrics.event(format!(
+             "route tenant={} class={:?} protocol={:?} version={}",
+@@ -144,14 +132,12 @@
+             let slot = self.handshakes.try_acquire().map_err(|_| Failure(503))?;
+             tls.validate_leaf(&route.host).map_err(|_| Failure(502))?;
+             let name = ServerName::try_from(route.host.clone()).map_err(|_| Failure(502))?;
+-            let handshake = self.metrics.counts.tls_upstream.timer();
+             let origin = timeout(
+                 Duration::from_secs(5),
+                 TlsConnector::from(tls.client.clone()).connect(name, upstream),
+             )
+             .await
+             .map_err(|_| Failure(504))??;
+-            drop(handshake);
+             if *cfg.retired.borrow() {
+                 return Err(Failure(403));
+             }
+@@ -180,11 +166,6 @@
+             }
+             client.write_all(OK).await.map_err(|_| Failure(0))?;
+             drop(permit);
+-            self.metrics.counts.tls_bypass.fetch_add(1, Relaxed);
+-            self.metrics.event(format!(
+-                "opaque-connect tenant={} version={}",
+-                tenant.name, cfg.version
+-            ));
+             tokio::select! {
+                 biased;
+                 _=cfg.revoked()=>return Ok(()),
+@@ -201,7 +182,6 @@
+         client: &'a mut BufReader<TcpStream>,
+         route: &Route,
+     ) -> Result<tokio_rustls::server::TlsStream<&'a mut BufReader<TcpStream>>> {
+-        let _timer = self.metrics.counts.tls_downstream.timer();
+         let stream = timeout(
+             Duration::from_secs(5),
+             TlsAcceptor::from(tls.server.clone()).accept(client),
+@@ -248,7 +228,6 @@
+             }
+             let _permit = self.requests.try_acquire().map_err(|_| Failure(503))?;
+             let req = http::request(&buf.request, form, &mut buf.wire)?;
+-            let policy_timer = self.metrics.counts.policy.timer();
+             if form == Form::Proxy {
+                 let (tenant, route) = s.cfg.select(&req)?;
+                 if !std::ptr::eq(tenant, s.tenant) || !std::ptr::eq(route, s.route) {
+@@ -257,7 +236,6 @@
+             } else if !s.route.matches(req.host, req.port) {
+                 return Err(Failure(403));
+             }
+-            drop(policy_timer);
+             if self
+                 .exchange(s, &req, &mut buf.response, &mut buf.wire, client, origin)
+                 .await?
+@@ -277,7 +255,6 @@
+         client: &mut BufReader<C>,
+         origin: &mut BufReader<U>,
+     ) -> Result<bool> {
+-        let _timer = self.metrics.counts.exchange.timer();
+         let ctx = Context {
+             tenant: s.tenant,
+             route: s.route,
+--- a/src/scan.rs
++++ b/src/scan.rs
+@@ -283,9 +283,6 @@
+             max: l.body_bytes,
+         }
+     }
+-    pub fn available_bytes(&self) -> usize {
+-        self.bytes.available_permits()
+-    }
+     async fn yara(&self, ctx: &Context<'_>, held: Held) -> Result<Held> {
+         let rules = ctx.tenant.rules.clone().ok_or(Failure(503))?;
+         let counts = ctx.metrics.counts.clone();
+@@ -296,16 +293,14 @@
+             // Ownership follows the blocking worker even if the network future is cancelled.
+             let _permit = permit;
+             let start = Instant::now();
+-            counts.yara_queue.observe(start - queued);
+-            let _service = counts.yara_service.timer();
+             let mut scanner = Scanner::new(&rules.compiled);
+             scanner
+                 .set_timeout(deadline)
+                 .fast_scan(false)
+                 .max_matches_per_pattern(1);
+-            let res = scanner.scan(&held.data).map_err(|e| match e {
+-                yara_x::ScanError::Timeout => Failure(504),
+-                _ => Failure(503),
++            let res = scanner.scan(&held.data).map_err(|e|match e {
++                yara_x::ScanError::Timeout=> Failure(504),
++                _=>Failure(503),
+             })?;
+             counts
+                 .yara
+@@ -353,35 +348,16 @@
+             pending = Some((cache, key));
+         }
+         if ctx.route.class == Class::C || ctx.tenant.rules.is_some() {
+-            held = self.yara(ctx, held).await.inspect_err(|e| {
+-                if e.0 == 504 {
+-                    counts.scan_timeout.fetch_add(1, Relaxed);
+-                }
+-                if e.0 != 403 {
+-                    counts.yara_failed.fetch_add(1, Relaxed);
+-                }
+-            })?;
++            held = self.yara(ctx, held).await?;
+         }
+         if ctx.route.class == Class::D {
+             let clam = ctx.tenant.clam.as_ref().ok_or(Failure(503))?;
+             let queued = Instant::now();
+-            let _slot = self.clam.enter().await.inspect_err(|_| {
+-                counts.clam_failed.fetch_add(1, Relaxed);
+-            })?;
++            let _slot = self.clam.enter().await?;
+             let start = Instant::now();
+-            counts.clam_queue.observe(start - queued);
+             let verdict = timeout(self.deadline, clamd(clam, &held.data))
+                 .await
+-                .unwrap_or(Err(Failure(504)));
+-            counts.clam_service.observe(start.elapsed());
+-            if let Err(Failure(code)) = verdict
+-                && code != 403
+-            {
+-                counts.clam_failed.fetch_add(1, Relaxed);
+-                if code == 504 {
+-                    counts.scan_timeout.fetch_add(1, Relaxed);
+-                }
+-            }
++                .map_err(|_| Failure(504))?;
+             counts
+                 .clam
+                 .record(held.data.len(), start - queued, start.elapsed());

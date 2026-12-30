@@ -1,0 +1,16 @@
+--- a/src/proxy.rs
++++ b/src/proxy.rs
+@@ -151,7 +151,12 @@
+             drop(slot);
+             let mut inner = BufReader::new(inner);
+             let result = self
+-                .more(&session, buf, &mut inner, &mut BufReader::new(origin))
++                .more(
++                    &session,
++                    buf,
++                    &mut inner,
++                    &mut BufReader::with_capacity(16 * 1024, origin),
++                )
+                 .await;
+             self.finish(&mut inner, result).await;
+             let _ = inner.shutdown().await;

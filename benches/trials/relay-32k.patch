@@ -1,0 +1,11 @@
+--- a/src/proxy.rs
++++ b/src/proxy.rs
+@@ -164,7 +164,7 @@
+             tokio::select! {
+                 biased;
+                 _=cfg.revoked()=>return Ok(()),
+-                result=tokio::io::copy_bidirectional(client,&mut upstream)=>{result.map_err(|_|Failure(0))?;}
++                result=tokio::io::copy_bidirectional_with_sizes(client,&mut upstream,8192,32768)=>{result.map_err(|_|Failure(0))?;}
+             }
+             self.metrics.counts.completed.fetch_add(1, Relaxed);
+         }

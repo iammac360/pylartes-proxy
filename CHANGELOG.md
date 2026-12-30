@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+once `0.1.0` is formally released.
+
+## [Unreleased]
+
+### Changed (Breaking — Pre-0.1.0 Rebranding to Pylartes)
+- **Project & binary rename:** Renamed project, Rust package, binary, and fuzz workspace from `aegisproxy` / `aegisproxy-fuzz` to `pylartes` / `pylartes-fuzz` (`/usr/local/bin/pylartes`, default container config path `/etc/pylartes/config.toml`).
+- **Tenant header rename:** Renamed stripped internal tenant header from `X-Aegis-Tenant` to `X-Pylartes-Tenant`. For defense-in-depth during transition, `src/http.rs` continues to strip both `x-pylartes-tenant` and legacy `x-aegis-tenant`.
+- **Prometheus metrics namespace:** Renamed exported metrics prefix in `bench/metrics.py` from `aegis_*` to `pylartes_*`.
+- **Benchmark CI environment variables & runner labels:** Renamed `AEGIS_PERF_ENABLED`, `AEGIS_DEDICATED`, `aegis-benchmark`, and `/var/lib/aegis-benchmark/` to `PYLARTES_PERF_ENABLED`, `PYLARTES_DEDICATED`, `pylartes-benchmark`, and `/var/lib/pylartes-benchmark/`.
+
+### Added
+- Dual open-source licensing under `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`, and `Cargo.toml` SPDX metadata), verified compatible with all 243 root and 16 fuzz Rust dependencies.
+- Phase 1 vertical slice: loopback authenticated HTTP/1.1 forward proxy, opaque and opt-in inspected CONNECT tunnels (`rustls` + `aws-lc-rs`), deny-by-default exact destination allowlisting with public DNS/IP validation, Class A–E inspection pipeline, YARA-X literal rule engine with scoped FIFO cache, external `clamd` Unix-socket scanning, atomic `SIGHUP` snapshot reload, structured redacted telemetry, parser fuzz harness, and isolated Blood comparison kernels.
+- Phase 2 security hardening & performance validation: session retirement on config reload, unsolicited-byte rejection on reused origins, independent inspection CA chain verification (`inspection_ca`), hardened `clamd` single-reply and version fencing, tightened RFC 9112 framing parser with differential `h11` security suite, overlapping `clamd` health probes, and isolated container validation script.
+- Open-source release and supply-chain hardening preparation:
+  - `deny.toml` enforcing RustSec advisories, permissive SPDX license allowlist, crate bans, and crates.io-only sources.
+  - Hardened GitHub Actions workflows (`security.yml`, `container.yml`, `performance.yml`, `release.yml`) with least-privilege permissions, SHA-pinned actions, Gitleaks secret scanning, CodeQL, Trivy container/config scanning, SBOM generation, OpenSSF Scorecard, and OIDC SLSA provenance attestations.
+  - Open-source governance templates and documentation (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `.github/CODEOWNERS`, issue/PR templates, and `docs/` supply-chain, build-hardening, dependency, rebranding, release-checklist, and public-release-readiness documents).
+
+### Pending Before Public Release
+- Private GitHub CI run (`check.yml`, `security.yml` including Gitleaks and `cargo-deny`, `container.yml`) on `main` (excluding local `refs/t3/*` checkpoints).
+- Live Docker container build, runtime, and Trivy scan execution on a Linux Docker host.
+- Explicit owner approval to rename remote GitHub repository (`iammac360/aegisproxy`), flip repository visibility to public, and publish releases.

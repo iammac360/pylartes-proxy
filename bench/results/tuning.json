@@ -1,0 +1,1000 @@
+{
+  "baseline": {
+    "options": {
+      "clamd": true,
+      "samples": 1000,
+      "large_samples": 60,
+      "concurrency": 32,
+      "repeats": 1
+    },
+    "source_sha256": "5bbadf704f8b56f6734c983af301cf16ed856e5238e5533458283ade3e3f16c0",
+    "binary_sha256": "642e577757cef4dd9c6a33d8e119946586c233b9fad40abcadf7555c6f3c5922",
+    "http": [
+      {
+        "mode": "http",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 1000,
+        "completed": 1000,
+        "errors": 0,
+        "startup_ms": 3.993,
+        "paired_added_us": {
+          "p50": 92.547,
+          "p95": 140.151,
+          "p99": 191.57,
+          "p99.9": 228.68
+        },
+        "direct_us": {
+          "p50": 176.978,
+          "p95": 235.578,
+          "p99": 294.091,
+          "p99.9": 384.417
+        },
+        "proxy_us": {
+          "p50": 272.469,
+          "p95": 330.416,
+          "p99": 385.815,
+          "p99.9": 526.357
+        },
+        "load_us": {
+          "p50": 266.574,
+          "p95": 324.819,
+          "p99": 363.029,
+          "p99.9": 405.678
+        },
+        "load_seconds": 0.276874,
+        "rps": 3611.75,
+        "MB_s": 3.698,
+        "cpu_us_req": 102.182,
+        "cycles_req": 59019.95,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 60,
+        "completed": 60,
+        "errors": 0,
+        "startup_ms": 3.514,
+        "paired_added_us": {
+          "p50": 1101.715,
+          "p95": 1278.095,
+          "p99": 1483.345,
+          "p99.9": 1483.345
+        },
+        "direct_us": {
+          "p50": 295.084,
+          "p95": 376.767,
+          "p99": 573.225,
+          "p99.9": 573.225
+        },
+        "proxy_us": {
+          "p50": 1412.624,
+          "p95": 1561.467,
+          "p99": 1762.927,
+          "p99.9": 1762.927
+        },
+        "load_us": {
+          "p50": 1428.302,
+          "p95": 1673.059,
+          "p99": 1842.837,
+          "p99.9": 1842.837
+        },
+        "load_seconds": 0.088848,
+        "rps": 675.31,
+        "MB_s": 708.115,
+        "cpu_us_req": 1383.275,
+        "cycles_req": 242805.02,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      }
+    ]
+  },
+  "after": {
+    "options": {
+      "clamd": true,
+      "samples": 1000,
+      "large_samples": 60,
+      "concurrency": 32,
+      "repeats": 1
+    },
+    "source_sha256": "6c785ea82f21dd7e9470dbfa0113800deb7b25040fcf75877f3b5ee5ecf72032",
+    "binary_sha256": "0948fc7840bf33a03d8697a592478cb987211102f933b99c9bc2cc1a9a47b066",
+    "http": [
+      {
+        "mode": "http",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 1000,
+        "completed": 1000,
+        "errors": 0,
+        "startup_ms": 3.754,
+        "paired_added_us": {
+          "p50": 88.962,
+          "p95": 123.835,
+          "p99": 153.959,
+          "p99.9": 217.586
+        },
+        "direct_us": {
+          "p50": 165.53,
+          "p95": 220.924,
+          "p99": 248.499,
+          "p99.9": 295.33
+        },
+        "proxy_us": {
+          "p50": 255.018,
+          "p95": 301.481,
+          "p99": 347.595,
+          "p99.9": 405.327
+        },
+        "load_us": {
+          "p50": 269.108,
+          "p95": 333.598,
+          "p99": 401.016,
+          "p99.9": 523.365
+        },
+        "load_seconds": 0.281525,
+        "rps": 3552.08,
+        "MB_s": 3.637,
+        "cpu_us_req": 102.337,
+        "cycles_req": 55989.74,
+        "peak_kib": 6528,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 60,
+        "completed": 60,
+        "errors": 0,
+        "startup_ms": 4.022,
+        "paired_added_us": {
+          "p50": 1166.122,
+          "p95": 1358.594,
+          "p99": 1425.217,
+          "p99.9": 1425.217
+        },
+        "direct_us": {
+          "p50": 305.608,
+          "p95": 389.299,
+          "p99": 581.711,
+          "p99.9": 581.711
+        },
+        "proxy_us": {
+          "p50": 1480.929,
+          "p95": 1693.117,
+          "p99": 1732.683,
+          "p99.9": 1732.683
+        },
+        "load_us": {
+          "p50": 1398.515,
+          "p95": 1787.267,
+          "p99": 2194.44,
+          "p99.9": 2194.44
+        },
+        "load_seconds": 0.089269,
+        "rps": 672.13,
+        "MB_s": 704.778,
+        "cpu_us_req": 1383.258,
+        "cycles_req": 221197.3,
+        "peak_kib": 6528,
+        "warm_rss_delta_kib_connection": 512.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      }
+    ]
+  },
+  "allocations": {
+    "options": {
+      "clamd": true,
+      "samples": 500,
+      "large_samples": 40,
+      "concurrency": 32,
+      "repeats": 1
+    },
+    "source_sha256": "5bbadf704f8b56f6734c983af301cf16ed856e5238e5533458283ade3e3f16c0",
+    "binary_sha256": "372e78b8e8756cc43eb6d810c2a10f1a3d06008c445c2f03c38ed14747feb4cc",
+    "http": [
+      {
+        "mode": "http",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.704,
+        "paired_added_us": {
+          "p50": 82.736,
+          "p95": 119.59,
+          "p99": 154.337,
+          "p99.9": 203.376
+        },
+        "direct_us": {
+          "p50": 157.687,
+          "p95": 213.491,
+          "p99": 239.356,
+          "p99.9": 294.85
+        },
+        "proxy_us": {
+          "p50": 242.772,
+          "p95": 283.291,
+          "p99": 314.418,
+          "p99.9": 361.513
+        },
+        "load_us": {
+          "p50": 250.178,
+          "p95": 292.785,
+          "p99": 323.736,
+          "p99.9": 422.143
+        },
+        "load_seconds": 0.129245,
+        "rps": 3868.63,
+        "MB_s": 3.961,
+        "cpu_us_req": 99.895,
+        "cycles_req": 55863.37,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": 1.002,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 3.214,
+        "paired_added_us": {
+          "p50": 1083.182,
+          "p95": 1222.736,
+          "p99": 1326.781,
+          "p99.9": 1326.781
+        },
+        "direct_us": {
+          "p50": 293.137,
+          "p95": 431.53,
+          "p99": 450.277,
+          "p99.9": 450.277
+        },
+        "proxy_us": {
+          "p50": 1392.502,
+          "p95": 1595.701,
+          "p99": 1658.02,
+          "p99.9": 1658.02
+        },
+        "load_us": {
+          "p50": 1415.769,
+          "p95": 1752.981,
+          "p99": 1937.725,
+          "p99.9": 1937.725
+        },
+        "load_seconds": 0.060056,
+        "rps": 666.05,
+        "MB_s": 698.4,
+        "cpu_us_req": 1473.92,
+        "cycles_req": 243615.8,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": 1.025,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      }
+    ]
+  },
+  "after-alloc": {
+    "options": {
+      "clamd": true,
+      "samples": 500,
+      "large_samples": 40,
+      "concurrency": 32,
+      "repeats": 1
+    },
+    "source_sha256": "6c785ea82f21dd7e9470dbfa0113800deb7b25040fcf75877f3b5ee5ecf72032",
+    "binary_sha256": "cf030471d62b633d0fe5a7f719de881608a6d1a688109c1242d7f699e3c99957",
+    "http": [
+      {
+        "mode": "http",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.47,
+        "paired_added_us": {
+          "p50": 83.106,
+          "p95": 121.548,
+          "p99": 149.191,
+          "p99.9": 187.456
+        },
+        "direct_us": {
+          "p50": 172.426,
+          "p95": 224.747,
+          "p99": 253.413,
+          "p99.9": 273.898
+        },
+        "proxy_us": {
+          "p50": 255.348,
+          "p95": 297.102,
+          "p99": 338.851,
+          "p99.9": 401.346
+        },
+        "load_us": {
+          "p50": 275.478,
+          "p95": 325.631,
+          "p99": 366.33,
+          "p99.9": 414.186
+        },
+        "load_seconds": 0.141731,
+        "rps": 3527.82,
+        "MB_s": 3.612,
+        "cpu_us_req": 100.607,
+        "cycles_req": 53492.01,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": 0.002,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 3.641,
+        "paired_added_us": {
+          "p50": 1133.865,
+          "p95": 1351.221,
+          "p99": 1393.041,
+          "p99.9": 1393.041
+        },
+        "direct_us": {
+          "p50": 299.466,
+          "p95": 358.204,
+          "p99": 394.66,
+          "p99.9": 394.66
+        },
+        "proxy_us": {
+          "p50": 1433.987,
+          "p95": 1648.065,
+          "p99": 1759.723,
+          "p99.9": 1759.723
+        },
+        "load_us": {
+          "p50": 1423.269,
+          "p95": 1546.977,
+          "p99": 1670.503,
+          "p99.9": 1670.503
+        },
+        "load_seconds": 0.058445,
+        "rps": 684.4,
+        "MB_s": 717.644,
+        "cpu_us_req": 1340.785,
+        "cycles_req": 212878.48,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": 0.025,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      }
+    ]
+  },
+  "buffer_trial": {
+    "buf8": [
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.438,
+        "paired_added_us": {
+          "p50": 88.281,
+          "p95": 122.932,
+          "p99": 146.541,
+          "p99.9": 247.29
+        },
+        "direct_us": {
+          "p50": 164.546,
+          "p95": 216.604,
+          "p99": 244.24,
+          "p99.9": 256.451
+        },
+        "proxy_us": {
+          "p50": 253.847,
+          "p95": 295.369,
+          "p99": 335.941,
+          "p99.9": 422.075
+        },
+        "load_us": {
+          "p50": 260.608,
+          "p95": 313.414,
+          "p99": 375.167,
+          "p99.9": 476.329
+        },
+        "load_seconds": 0.135563,
+        "rps": 3688.33,
+        "MB_s": 3.777,
+        "cpu_us_req": 99.768,
+        "cycles_req": 52879.31,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.333,
+        "paired_added_us": {
+          "p50": 84.104,
+          "p95": 123.189,
+          "p99": 175.231,
+          "p99.9": 207.697
+        },
+        "direct_us": {
+          "p50": 162.953,
+          "p95": 220.324,
+          "p99": 252.788,
+          "p99.9": 290.241
+        },
+        "proxy_us": {
+          "p50": 249.534,
+          "p95": 302.943,
+          "p99": 347.612,
+          "p99.9": 374.982
+        },
+        "load_us": {
+          "p50": 263.872,
+          "p95": 322.73,
+          "p99": 372.757,
+          "p99.9": 448.269
+        },
+        "load_seconds": 0.137494,
+        "rps": 3636.52,
+        "MB_s": 3.724,
+        "cpu_us_req": 101.097,
+        "cycles_req": 55066.74,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.84,
+        "paired_added_us": {
+          "p50": 85.609,
+          "p95": 121.193,
+          "p99": 138.008,
+          "p99.9": 158.194
+        },
+        "direct_us": {
+          "p50": 165.653,
+          "p95": 221.5,
+          "p99": 252.584,
+          "p99.9": 330.879
+        },
+        "proxy_us": {
+          "p50": 253.604,
+          "p95": 293.219,
+          "p99": 319.445,
+          "p99.9": 348.668
+        },
+        "load_us": {
+          "p50": 259.501,
+          "p95": 311.337,
+          "p99": 362.392,
+          "p99.9": 408.911
+        },
+        "load_seconds": 0.134583,
+        "rps": 3715.19,
+        "MB_s": 3.804,
+        "cpu_us_req": 99.879,
+        "cycles_req": 54094.79,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 150,
+        "completed": 150,
+        "errors": 0,
+        "startup_ms": 3.752,
+        "paired_added_us": {
+          "p50": 1088.667,
+          "p95": 1271.694,
+          "p99": 1394.965,
+          "p99.9": 1640.01
+        },
+        "direct_us": {
+          "p50": 298.26,
+          "p95": 370.415,
+          "p99": 428.428,
+          "p99.9": 579.122
+        },
+        "proxy_us": {
+          "p50": 1382.716,
+          "p95": 1593.034,
+          "p99": 1703.328,
+          "p99.9": 1937.629
+        },
+        "load_us": {
+          "p50": 1379.374,
+          "p95": 1516.05,
+          "p99": 1766.881,
+          "p99.9": 1861.006
+        },
+        "load_seconds": 0.21347,
+        "rps": 702.67,
+        "MB_s": 736.806,
+        "cpu_us_req": 1332.061,
+        "cycles_req": 213682.68,
+        "peak_kib": 6528,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 150,
+        "completed": 150,
+        "errors": 0,
+        "startup_ms": 3.705,
+        "paired_added_us": {
+          "p50": 1093.183,
+          "p95": 1253.715,
+          "p99": 1570.3,
+          "p99.9": 1644.312
+        },
+        "direct_us": {
+          "p50": 297.067,
+          "p95": 367.662,
+          "p99": 573.29,
+          "p99.9": 587.878
+        },
+        "proxy_us": {
+          "p50": 1398.189,
+          "p95": 1597.15,
+          "p99": 1849.242,
+          "p99.9": 1988.757
+        },
+        "load_us": {
+          "p50": 1409.084,
+          "p95": 1582.82,
+          "p99": 1722.877,
+          "p99.9": 1844.63
+        },
+        "load_seconds": 0.216948,
+        "rps": 691.41,
+        "MB_s": 724.996,
+        "cpu_us_req": 1334.704,
+        "cycles_req": 214444.75,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 150,
+        "completed": 150,
+        "errors": 0,
+        "startup_ms": 3.404,
+        "paired_added_us": {
+          "p50": 1099.508,
+          "p95": 1258.783,
+          "p99": 1503.24,
+          "p99.9": 1505.9
+        },
+        "direct_us": {
+          "p50": 286.054,
+          "p95": 371.956,
+          "p99": 574.876,
+          "p99.9": 601.441
+        },
+        "proxy_us": {
+          "p50": 1383.513,
+          "p95": 1582.443,
+          "p99": 1783.334,
+          "p99.9": 1797.076
+        },
+        "load_us": {
+          "p50": 1406.691,
+          "p95": 1529.274,
+          "p99": 1747.022,
+          "p99.9": 1766.639
+        },
+        "load_seconds": 0.217423,
+        "rps": 689.9,
+        "MB_s": 723.411,
+        "cpu_us_req": 1342.132,
+        "cycles_req": 219230.69,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      }
+    ],
+    "buf32": [
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.672,
+        "paired_added_us": {
+          "p50": 88.524,
+          "p95": 126.059,
+          "p99": 160.972,
+          "p99.9": 201.854
+        },
+        "direct_us": {
+          "p50": 170.423,
+          "p95": 219.13,
+          "p99": 254.401,
+          "p99.9": 291.227
+        },
+        "proxy_us": {
+          "p50": 260.404,
+          "p95": 300.946,
+          "p99": 338.097,
+          "p99.9": 392.99
+        },
+        "load_us": {
+          "p50": 263.629,
+          "p95": 311.6,
+          "p99": 363.491,
+          "p99.9": 418.112
+        },
+        "load_seconds": 0.136317,
+        "rps": 3667.91,
+        "MB_s": 3.756,
+        "cpu_us_req": 101.646,
+        "cycles_req": 54677.52,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.336,
+        "paired_added_us": {
+          "p50": 87.454,
+          "p95": 126.666,
+          "p99": 147.459,
+          "p99.9": 213.272
+        },
+        "direct_us": {
+          "p50": 177.32,
+          "p95": 230.859,
+          "p99": 249.928,
+          "p99.9": 294.218
+        },
+        "proxy_us": {
+          "p50": 261.89,
+          "p95": 315.89,
+          "p99": 339.748,
+          "p99.9": 368.337
+        },
+        "load_us": {
+          "p50": 259.841,
+          "p95": 308.741,
+          "p99": 357.438,
+          "p99.9": 456.132
+        },
+        "load_seconds": 0.134142,
+        "rps": 3727.39,
+        "MB_s": 3.817,
+        "cpu_us_req": 99.39,
+        "cycles_req": 53497.79,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.489,
+        "paired_added_us": {
+          "p50": 86.51,
+          "p95": 123.708,
+          "p99": 148.875,
+          "p99.9": 250.596
+        },
+        "direct_us": {
+          "p50": 165.644,
+          "p95": 223.083,
+          "p99": 258.461,
+          "p99.9": 372.204
+        },
+        "proxy_us": {
+          "p50": 255.878,
+          "p95": 300.066,
+          "p99": 325.891,
+          "p99.9": 443.122
+        },
+        "load_us": {
+          "p50": 264.63,
+          "p95": 308.994,
+          "p99": 338.252,
+          "p99.9": 399.771
+        },
+        "load_seconds": 0.136416,
+        "rps": 3665.26,
+        "MB_s": 3.753,
+        "cpu_us_req": 100.922,
+        "cycles_req": 55672.44,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 150,
+        "completed": 150,
+        "errors": 0,
+        "startup_ms": 3.702,
+        "paired_added_us": {
+          "p50": 318.485,
+          "p95": 415.74,
+          "p99": 644.167,
+          "p99.9": 671.405
+        },
+        "direct_us": {
+          "p50": 279.765,
+          "p95": 324.954,
+          "p99": 572.555,
+          "p99.9": 620.776
+        },
+        "proxy_us": {
+          "p50": 600.405,
+          "p95": 697.914,
+          "p99": 928.167,
+          "p99.9": 940.95
+        },
+        "load_us": {
+          "p50": 625.924,
+          "p95": 762.415,
+          "p99": 892.852,
+          "p99.9": 965.532
+        },
+        "load_seconds": 0.099045,
+        "rps": 1514.46,
+        "MB_s": 1588.023,
+        "cpu_us_req": 514.756,
+        "cycles_req": 94517.93,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 150,
+        "completed": 150,
+        "errors": 0,
+        "startup_ms": 3.315,
+        "paired_added_us": {
+          "p50": 325.352,
+          "p95": 404.164,
+          "p99": 598.664,
+          "p99.9": 612.752
+        },
+        "direct_us": {
+          "p50": 282.688,
+          "p95": 356.923,
+          "p99": 582.265,
+          "p99.9": 710.813
+        },
+        "proxy_us": {
+          "p50": 611.233,
+          "p95": 702.549,
+          "p99": 880.827,
+          "p99.9": 887.251
+        },
+        "load_us": {
+          "p50": 623.881,
+          "p95": 683.748,
+          "p99": 804.844,
+          "p99.9": 807.623
+        },
+        "load_seconds": 0.098161,
+        "rps": 1528.11,
+        "MB_s": 1602.336,
+        "cpu_us_req": 499.281,
+        "cycles_req": 93030.1,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/trial",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 150,
+        "completed": 150,
+        "errors": 0,
+        "startup_ms": 3.592,
+        "paired_added_us": {
+          "p50": 329.366,
+          "p95": 416.134,
+          "p99": 623.171,
+          "p99.9": 668.244
+        },
+        "direct_us": {
+          "p50": 296.121,
+          "p95": 391.095,
+          "p99": 581.574,
+          "p99.9": 696.022
+        },
+        "proxy_us": {
+          "p50": 625.777,
+          "p95": 730.58,
+          "p99": 907.768,
+          "p99.9": 970.157
+        },
+        "load_us": {
+          "p50": 602.338,
+          "p95": 674.854,
+          "p99": 820.52,
+          "p99.9": 902.37
+        },
+        "load_seconds": 0.095243,
+        "rps": 1574.92,
+        "MB_s": 1651.428,
+        "cpu_us_req": 483.787,
+        "cycles_req": 89621.16,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": null,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      }
+    ]
+  }
+}

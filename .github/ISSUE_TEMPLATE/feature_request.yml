@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a capability, policy control, or architectural improvement
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What operational, security, or performance problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: Describe the proposed behavior, configuration surface, and failure mode (fail-closed expectations).
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security & Resource Impact
+      description: How does this affect trust boundaries, memory bounds, parser strictness, or dependencies?
+    validations:
+      required: true

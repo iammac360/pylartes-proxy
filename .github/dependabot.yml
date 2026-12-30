@@ -1,0 +1,80 @@
+# Dependabot configuration for routine dependency monitoring.
+# GitHub Dependabot security alerts and security update PRs provide immediate
+# (daily/event-driven) coverage for disclosed CVEs; this file configures weekly
+# routine version updates across all detected ecosystems.
+# Policy: docs/dependency-policy.md
+
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories: ["/", "/fuzz"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: UTC
+    open-pull-requests-limit: 10
+    labels:
+      - dependencies
+      - rust
+    groups:
+      # Group low-risk minor/patch routine updates while keeping security-sensitive
+      # networking, TLS, crypto, parser, and malware-engine crates individually visible.
+      routine-minor-patch:
+        update-types:
+          - minor
+          - patch
+        exclude-patterns:
+          - "tokio"
+          - "tokio-*"
+          - "rustls*"
+          - "aws-lc-*"
+          - "webpki-roots"
+          - "yara-x*"
+          - "wasmtime*"
+          - "cranelift-*"
+          - "sha2"
+          - "subtle"
+          - "httparse"
+          - "ipnet"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:15"
+      timezone: UTC
+    open-pull-requests-limit: 10
+    labels:
+      - dependencies
+      - github-actions
+    groups:
+      actions-minor-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:30"
+      timezone: UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - docker
+
+  - package-ecosystem: pip
+    directory: "/tests"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:45"
+      timezone: UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - python

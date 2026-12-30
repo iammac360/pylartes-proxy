@@ -1,0 +1,155 @@
+name: Release Candidate Pipeline
+
+# Manual-only release pipeline. Does NOT auto-publish releases.
+# Requires maintainer approval via the protected 'release' GitHub Environment.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Expected Cargo.toml semver (e.g. 0.1.0) to verify before building"
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Version, Integrity & Security Verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      EXPECTED_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate release branch and semver input
+        run: |
+          set -eu
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Release candidates may only be built from refs/heads/main." >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os, re, sys, tomllib
+          from pathlib import Path
+
+          expected = os.environ["EXPECTED_VERSION"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", expected):
+              sys.exit(f"Invalid semver format: {expected!r}")
+          cargo = tomllib.loads(Path("Cargo.toml").read_text())
+          actual = cargo["package"]["version"]
+          if actual != expected:
+              sys.exit(f"Cargo.toml version ({actual}) != expected ({expected})")
+          if not (Path("LICENSE-MIT").is_file() and Path("LICENSE-APACHE").is_file()):
+              sys.exit("Release blocked: LICENSE-MIT and/or LICENSE-APACHE missing.")
+          if cargo["package"].get("license") != "MIT OR Apache-2.0":
+              sys.exit(f"Unexpected Cargo.toml license metadata: {cargo['package'].get('license')!r}")
+          print(f"Verified version {actual} and dual MIT OR Apache-2.0 license files.")
+          PY
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.100.1"
+          components: rustfmt, clippy
+
+      - name: Run formatting, clippy and test gates
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked
+
+      - name: Run cargo-deny security and license gate
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          arguments: --all-features
+          command: check
+
+  build-and-attest:
+    name: Build, Checksum, SBOM & Provenance Attestation
+    needs: [validate]
+    # Protected environment requiring explicit reviewer approval before signing/attestation.
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.100.1"
+
+      - name: Build production binary (lab features excluded)
+        run: |
+          set -eu
+          cargo build --release --locked --no-default-features
+          mkdir -p dist
+          pkg_name=$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["name"])')
+          bin_path="target/release/${pkg_name}"
+          tar -C target/release -czf "dist/${pkg_name}-${RELEASE_VERSION}-x86_64-unknown-linux-gnu.tar.gz" "${pkg_name}"
+          cp LICENSE-MIT LICENSE-APACHE README.md config.example.toml dist/
+          (cd dist && sha256sum "${pkg_name}-${RELEASE_VERSION}-x86_64-unknown-linux-gnu.tar.gz" > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Generate SPDX SBOM for release
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/sbom.spdx.json
+          upload-artifact: false
+
+      - name: Generate CycloneDX SBOM for release
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/sbom.cdx.json
+          upload-artifact: false
+
+      - name: Attest SLSA build provenance (GitHub OIDC)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/*.tar.gz"
+
+      - name: Attest SPDX SBOM (GitHub OIDC)
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: "dist/*.tar.gz"
+          sbom-path: "dist/sbom.spdx.json"
+
+      - name: Upload release candidate bundle (manual publication required)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate-${{ inputs.version }}
+          retention-days: 30
+          path: dist/

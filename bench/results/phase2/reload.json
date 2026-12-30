@@ -1,0 +1,154 @@
+{
+  "environment": {
+    "cpu": "AMD Ryzen 7 5700X 8-Core Processor",
+    "logical_cpus": 16,
+    "cores_per_socket": "8",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "memory": "16335052 kB",
+    "kernel": "6.6.87.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "python": "3.15.2",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "dedicated_runner": false
+  },
+  "binary_sha256": "8a8548a9df996d64ec5cfe0bde72770d272a00ea40e2859bc4dbb2866eba9376",
+  "runs": [
+    [
+      {
+        "rules_per_snapshot": 1,
+        "clients": 4,
+        "attempts": 800,
+        "startup_ms": 8.938139,
+        "activation_ms": 5.877213,
+        "overlapping_clients": 4,
+        "completed": 796,
+        "closed": 1,
+        "revoked_403": 3,
+        "success_us": {
+          "p50": 1344.048,
+          "p95": 2058.997,
+          "p99": 2362.657,
+          "p99.9": 3503.342
+        },
+        "peak_kib": 19628,
+        "new_rule_blocked": true
+      },
+      {
+        "rules_per_snapshot": 32,
+        "clients": 4,
+        "attempts": 800,
+        "startup_ms": 35.434134,
+        "activation_ms": 22.595929,
+        "overlapping_clients": 4,
+        "completed": 796,
+        "closed": 2,
+        "revoked_403": 2,
+        "success_us": {
+          "p50": 1393.183,
+          "p95": 2124.553,
+          "p99": 2647.315,
+          "p99.9": 3232.333
+        },
+        "peak_kib": 20400,
+        "new_rule_blocked": true
+      }
+    ],
+    [
+      {
+        "rules_per_snapshot": 1,
+        "clients": 4,
+        "attempts": 800,
+        "startup_ms": 8.636836,
+        "activation_ms": 5.525259,
+        "overlapping_clients": 4,
+        "completed": 796,
+        "closed": 0,
+        "revoked_403": 4,
+        "success_us": {
+          "p50": 1330.093,
+          "p95": 2133.676,
+          "p99": 2566.107,
+          "p99.9": 3076.619
+        },
+        "peak_kib": 19884,
+        "new_rule_blocked": true
+      },
+      {
+        "rules_per_snapshot": 32,
+        "clients": 4,
+        "attempts": 800,
+        "startup_ms": 35.538362,
+        "activation_ms": 17.692876,
+        "overlapping_clients": 4,
+        "completed": 796,
+        "closed": 1,
+        "revoked_403": 3,
+        "success_us": {
+          "p50": 1327.414,
+          "p95": 2050.385,
+          "p99": 2539.428,
+          "p99.9": 3353.195
+        },
+        "peak_kib": 20808,
+        "new_rule_blocked": true
+      }
+    ],
+    [
+      {
+        "rules_per_snapshot": 1,
+        "clients": 4,
+        "attempts": 800,
+        "startup_ms": 8.347813,
+        "activation_ms": 5.190304,
+        "overlapping_clients": 4,
+        "completed": 796,
+        "closed": 2,
+        "revoked_403": 2,
+        "success_us": {
+          "p50": 1320.058,
+          "p95": 2039.39,
+          "p99": 2506.946,
+          "p99.9": 4132.636
+        },
+        "peak_kib": 19500,
+        "new_rule_blocked": true
+      },
+      {
+        "rules_per_snapshot": 32,
+        "clients": 4,
+        "attempts": 800,
+        "startup_ms": 36.87211,
+        "activation_ms": 19.331683,
+        "overlapping_clients": 4,
+        "completed": 796,
+        "closed": 2,
+        "revoked_403": 2,
+        "success_us": {
+          "p50": 1352.177,
+          "p95": 2007.387,
+          "p99": 2377.249,
+          "p99.9": 2598.768
+        },
+        "peak_kib": 20596,
+        "new_rule_blocked": true
+      }
+    ]
+  ]
+}

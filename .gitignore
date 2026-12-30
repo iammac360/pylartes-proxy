@@ -1,0 +1,12 @@
+/target/
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/corpus/
+__pycache__/
+*.pem
+*.key
+*.token
+/local.toml
+/bench/runs/
+/experiments/blood/out/
+/.ruff_cache/

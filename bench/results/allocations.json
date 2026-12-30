@@ -1,0 +1,1060 @@
+{
+  "environment": {
+    "cpu": "AMD Ryzen 7 5700X 8-Core Processor",
+    "logical_cpus": 16,
+    "cores_per_socket": "8",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "memory": "16335052 kB",
+    "kernel": "6.6.87.1-microsoft-standard-WSL2",
+    "machine": "x86_64",
+    "python": "3.15.2",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "dedicated_runner": false
+  },
+  "options": {
+    "clamd": true,
+    "samples": 500,
+    "large_samples": 40,
+    "concurrency": 32,
+    "repeats": 1
+  },
+  "tls": "OpenSSL 3.5.10 1 Dec 2026",
+  "binary_sha256": "44d32121b76118309c8e08f7aa14d437c93cc5d6a50e4cb94e345ce6976f9e7d",
+  "source_sha256": "3d95139d7d176628b2d55e871305d73326c993dd942256dbbfaa03de39cfcf65",
+  "harness_sha256": "0ee2d9e4f5aa739bd0985f6653b3403442f1f4be17dd816b3acf54eace40224d",
+  "runs": [
+    [
+      {
+        "mode": "http",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.647,
+        "paired_added_us": {
+          "p50": 76.436,
+          "p95": 125.833,
+          "p99": 150.096,
+          "p99.9": 243.176
+        },
+        "direct_us": {
+          "p50": 200.964,
+          "p95": 272.69,
+          "p99": 332.812,
+          "p99.9": 424.572
+        },
+        "proxy_us": {
+          "p50": 271.545,
+          "p95": 347.908,
+          "p99": 384.658,
+          "p99.9": 414.792
+        },
+        "load_us": {
+          "p50": 269.41,
+          "p95": 331.944,
+          "p99": 357.499,
+          "p99.9": 414.744
+        },
+        "load_seconds": 0.140363,
+        "rps": 3562.19,
+        "MB_s": 3.648,
+        "cpu_us_req": 103.822,
+        "cycles_req": 56556.61,
+        "peak_kib": 6528,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": 0.002,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "http",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 3.563,
+        "paired_added_us": {
+          "p50": 321.82,
+          "p95": 385.225,
+          "p99": 452.068,
+          "p99.9": 452.068
+        },
+        "direct_us": {
+          "p50": 300.582,
+          "p95": 376.955,
+          "p99": 420.017,
+          "p99.9": 420.017
+        },
+        "proxy_us": {
+          "p50": 621.965,
+          "p95": 678.897,
+          "p99": 756.909,
+          "p99.9": 756.909
+        },
+        "load_us": {
+          "p50": 629.349,
+          "p95": 683.233,
+          "p99": 704.072,
+          "p99.9": 704.072
+        },
+        "load_seconds": 0.026223,
+        "rps": 1525.39,
+        "MB_s": 1599.486,
+        "cpu_us_req": 510.253,
+        "cycles_req": 91116.4,
+        "peak_kib": 6528,
+        "warm_rss_delta_kib_connection": 512.0,
+        "allocations_req": 0.025,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "tunnel",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.492,
+        "paired_added_us": {
+          "p50": 50.372,
+          "p95": 87.23,
+          "p99": 114.172,
+          "p99.9": 168.51
+        },
+        "direct_us": {
+          "p50": 232.796,
+          "p95": 286.331,
+          "p99": 311.734,
+          "p99.9": 353.991
+        },
+        "proxy_us": {
+          "p50": 281.897,
+          "p95": 329.446,
+          "p99": 362.8,
+          "p99.9": 404.954
+        },
+        "load_us": {
+          "p50": 301.009,
+          "p95": 393.865,
+          "p99": 433.212,
+          "p99.9": 562.848
+        },
+        "load_seconds": 0.157973,
+        "rps": 3165.1,
+        "MB_s": 3.241,
+        "cpu_us_req": 99.864,
+        "cycles_req": 37790.39,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": 0.002,
+        "tls_client_us": {
+          "p50": 905.173,
+          "p95": 1033.072,
+          "p99": 1033.072,
+          "p99.9": 1033.072
+        },
+        "direct_tls_us": {
+          "p50": 1045.408,
+          "p95": 1449.819,
+          "p99": 1449.819,
+          "p99.9": 1449.819
+        },
+        "connect_setup_us": {
+          "p50": 439.125,
+          "p95": 503.992,
+          "p99": 503.992,
+          "p99.9": 503.992
+        },
+        "handshake_samples": 10,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "tunnel",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 3.585,
+        "paired_added_us": {
+          "p50": 569.237,
+          "p95": 746.881,
+          "p99": 905.254,
+          "p99.9": 905.254
+        },
+        "direct_us": {
+          "p50": 919.007,
+          "p95": 1041.837,
+          "p99": 1140.84,
+          "p99.9": 1140.84
+        },
+        "proxy_us": {
+          "p50": 1481.035,
+          "p95": 1695.591,
+          "p99": 1758.134,
+          "p99.9": 1758.134
+        },
+        "load_us": {
+          "p50": 1561.959,
+          "p95": 1712.264,
+          "p99": 1738.624,
+          "p99.9": 1738.624
+        },
+        "load_seconds": 0.064346,
+        "rps": 621.64,
+        "MB_s": 651.834,
+        "cpu_us_req": 1502.152,
+        "cycles_req": 199114.85,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": 0.025,
+        "tls_client_us": {
+          "p50": 867.437,
+          "p95": 1004.626,
+          "p99": 1004.626,
+          "p99.9": 1004.626
+        },
+        "direct_tls_us": {
+          "p50": 1044.461,
+          "p95": 1364.739,
+          "p99": 1364.739,
+          "p99.9": 1364.739
+        },
+        "connect_setup_us": {
+          "p50": 427.502,
+          "p95": 508.871,
+          "p99": 508.871,
+          "p99.9": 508.871
+        },
+        "handshake_samples": 10,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "tls",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.874,
+        "paired_added_us": {
+          "p50": 69.96,
+          "p95": 126.327,
+          "p99": 178.436,
+          "p99.9": 343.455
+        },
+        "direct_us": {
+          "p50": 239.131,
+          "p95": 304.552,
+          "p99": 369.184,
+          "p99.9": 474.324
+        },
+        "proxy_us": {
+          "p50": 306.35,
+          "p95": 380.099,
+          "p99": 456.579,
+          "p99.9": 614.776
+        },
+        "load_us": {
+          "p50": 347.501,
+          "p95": 428.346,
+          "p99": 480.338,
+          "p99.9": 563.052
+        },
+        "load_seconds": 0.177574,
+        "rps": 2815.72,
+        "MB_s": 2.883,
+        "cpu_us_req": 136.739,
+        "cycles_req": 114295.19,
+        "peak_kib": 8704,
+        "warm_rss_delta_kib_connection": 1408.0,
+        "allocations_req": 6.012,
+        "tls_client_us": {
+          "p50": 711.519,
+          "p95": 853.539,
+          "p99": 853.539,
+          "p99.9": 853.539
+        },
+        "direct_tls_us": {
+          "p50": 1055.817,
+          "p95": 1572.975,
+          "p99": 1572.975,
+          "p99.9": 1572.975
+        },
+        "connect_setup_us": {
+          "p50": 882.596,
+          "p95": 1003.418,
+          "p99": 1003.418,
+          "p99.9": 1003.418
+        },
+        "handshake_samples": 10,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "tls",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 3.954,
+        "paired_added_us": {
+          "p50": 1426.943,
+          "p95": 1797.602,
+          "p99": 1847.804,
+          "p99.9": 1847.804
+        },
+        "direct_us": {
+          "p50": 967.991,
+          "p95": 1047.047,
+          "p99": 1110.308,
+          "p99.9": 1110.308
+        },
+        "proxy_us": {
+          "p50": 2390.549,
+          "p95": 2731.419,
+          "p99": 2803.93,
+          "p99.9": 2803.93
+        },
+        "load_us": {
+          "p50": 2620.022,
+          "p95": 2952.33,
+          "p99": 3337.667,
+          "p99.9": 3337.667
+        },
+        "load_seconds": 0.104914,
+        "rps": 381.27,
+        "MB_s": 399.787,
+        "cpu_us_req": 2460.15,
+        "cycles_req": 3332119.15,
+        "peak_kib": 8704,
+        "warm_rss_delta_kib_connection": 1152.0,
+        "allocations_req": 196.625,
+        "tls_client_us": {
+          "p50": 699.969,
+          "p95": 829.634,
+          "p99": 829.634,
+          "p99.9": 829.634
+        },
+        "direct_tls_us": {
+          "p50": 923.683,
+          "p95": 1091.157,
+          "p99": 1091.157,
+          "p99.9": 1091.157
+        },
+        "connect_setup_us": {
+          "p50": 899.123,
+          "p95": 1022.075,
+          "p99": 1022.075,
+          "p99.9": 1022.075
+        },
+        "handshake_samples": 10,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "yara",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 8.729,
+        "paired_added_us": {
+          "p50": 186.717,
+          "p95": 264.119,
+          "p99": 334.457,
+          "p99.9": 391.355
+        },
+        "direct_us": {
+          "p50": 199.863,
+          "p95": 275.251,
+          "p99": 329.373,
+          "p99.9": 489.168
+        },
+        "proxy_us": {
+          "p50": 386.514,
+          "p95": 476.07,
+          "p99": 553.637,
+          "p99.9": 629.904
+        },
+        "load_us": {
+          "p50": 391.619,
+          "p95": 460.884,
+          "p99": 518.229,
+          "p99.9": 899.311
+        },
+        "load_seconds": 0.201481,
+        "rps": 2481.62,
+        "MB_s": 2.541,
+        "cpu_us_req": 247.844,
+        "cycles_req": 181357.43,
+        "peak_kib": 18456,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": 29.002,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "yara": {
+          "scans": 500,
+          "queue_us_scan": 33.539,
+          "service_us_scan": 25.442,
+          "ms_MB": 24.8456
+        }
+      },
+      {
+        "mode": "yara",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 8.512,
+        "paired_added_us": {
+          "p50": 400.488,
+          "p95": 461.218,
+          "p99": 578.478,
+          "p99.9": 578.478
+        },
+        "direct_us": {
+          "p50": 303.599,
+          "p95": 402.173,
+          "p99": 536.72,
+          "p99.9": 536.72
+        },
+        "proxy_us": {
+          "p50": 707.3,
+          "p95": 817.087,
+          "p99": 884.552,
+          "p99.9": 884.552
+        },
+        "load_us": {
+          "p50": 791.246,
+          "p95": 945.27,
+          "p99": 1123.601,
+          "p99.9": 1123.601
+        },
+        "load_seconds": 0.033543,
+        "rps": 1192.52,
+        "MB_s": 1250.444,
+        "cpu_us_req": 688.187,
+        "cycles_req": 720154.32,
+        "peak_kib": 21800,
+        "warm_rss_delta_kib_connection": 4096.0,
+        "allocations_req": 29.025,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "yara": {
+          "scans": 40,
+          "queue_us_scan": 40.641,
+          "service_us_scan": 100.871,
+          "ms_MB": 0.0962
+        }
+      },
+      {
+        "mode": "yara",
+        "content": "/image.png",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 8.672,
+        "paired_added_us": {
+          "p50": 186.253,
+          "p95": 242.416,
+          "p99": 311.605,
+          "p99.9": 463.729
+        },
+        "direct_us": {
+          "p50": 198.471,
+          "p95": 244.215,
+          "p99": 293.383,
+          "p99.9": 319.951
+        },
+        "proxy_us": {
+          "p50": 385.934,
+          "p95": 450.587,
+          "p99": 508.405,
+          "p99.9": 676.752
+        },
+        "load_us": {
+          "p50": 415.618,
+          "p95": 490.244,
+          "p99": 558.952,
+          "p99.9": 717.257
+        },
+        "load_seconds": 0.211744,
+        "rps": 2361.34,
+        "MB_s": 2.418,
+        "cpu_us_req": 260.664,
+        "cycles_req": 186552.98,
+        "peak_kib": 18196,
+        "warm_rss_delta_kib_connection": 0.0,
+        "allocations_req": 29.002,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "yara": {
+          "scans": 500,
+          "queue_us_scan": 35.101,
+          "service_us_scan": 26.312,
+          "ms_MB": 25.6957
+        }
+      },
+      {
+        "mode": "cached",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 8.37,
+        "paired_added_us": {
+          "p50": 135.486,
+          "p95": 181.948,
+          "p99": 214.615,
+          "p99.9": 279.796
+        },
+        "direct_us": {
+          "p50": 179.455,
+          "p95": 226.568,
+          "p99": 268.183,
+          "p99.9": 293.913
+        },
+        "proxy_us": {
+          "p50": 316.416,
+          "p95": 361.631,
+          "p99": 384.125,
+          "p99.9": 473.785
+        },
+        "load_us": {
+          "p50": 343.339,
+          "p95": 403.326,
+          "p99": 479.034,
+          "p99.9": 564.196
+        },
+        "load_seconds": 0.176534,
+        "rps": 2832.32,
+        "MB_s": 2.9,
+        "cpu_us_req": 198.313,
+        "cycles_req": 109494.57,
+        "peak_kib": 18324,
+        "warm_rss_delta_kib_connection": 0.0,
+        "allocations_req": 2.002,
+        "hits": 500,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "cached",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 8.223,
+        "paired_added_us": {
+          "p50": 764.641,
+          "p95": 846.311,
+          "p99": 909.369,
+          "p99.9": 909.369
+        },
+        "direct_us": {
+          "p50": 292.52,
+          "p95": 363.713,
+          "p99": 471.141,
+          "p99.9": 471.141
+        },
+        "proxy_us": {
+          "p50": 1064.021,
+          "p95": 1128.363,
+          "p99": 1221.074,
+          "p99.9": 1221.074
+        },
+        "load_us": {
+          "p50": 1077.458,
+          "p95": 1198.619,
+          "p99": 1318.063,
+          "p99.9": 1318.063
+        },
+        "load_seconds": 0.044944,
+        "rps": 889.99,
+        "MB_s": 933.223,
+        "cpu_us_req": 1003.331,
+        "cycles_req": 2447618.55,
+        "peak_kib": 21672,
+        "warm_rss_delta_kib_connection": 4096.0,
+        "allocations_req": 2.025,
+        "hits": 40,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      },
+      {
+        "mode": "av",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.241,
+        "paired_added_us": {
+          "p50": 538.4,
+          "p95": 611.343,
+          "p99": 685.938,
+          "p99.9": 739.348
+        },
+        "direct_us": {
+          "p50": 186.643,
+          "p95": 224.423,
+          "p99": 260.67,
+          "p99.9": 318.25
+        },
+        "proxy_us": {
+          "p50": 720.563,
+          "p95": 801.799,
+          "p99": 869.537,
+          "p99.9": 909.395
+        },
+        "load_us": {
+          "p50": 768.207,
+          "p95": 863.726,
+          "p99": 942.413,
+          "p99.9": 1066.582
+        },
+        "load_seconds": 0.389301,
+        "rps": 1284.35,
+        "MB_s": 1.315,
+        "cpu_us_req": 336.456,
+        "cycles_req": 216396.73,
+        "peak_kib": 6272,
+        "warm_rss_delta_kib_connection": 256.0,
+        "allocations_req": 13.002,
+        "daemon_peak_kib": 22016,
+        "daemon_cpu_us_req": 373.887,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "clam": {
+          "scans": 500,
+          "queue_us_scan": 0.086,
+          "service_us_scan": 486.993,
+          "ms_MB": 475.5791
+        }
+      },
+      {
+        "mode": "av",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 3.976,
+        "paired_added_us": {
+          "p50": 5168.133,
+          "p95": 5662.817,
+          "p99": 5817.322,
+          "p99.9": 5817.322
+        },
+        "direct_us": {
+          "p50": 339.186,
+          "p95": 412.6,
+          "p99": 466.669,
+          "p99.9": 466.669
+        },
+        "proxy_us": {
+          "p50": 5518.089,
+          "p95": 6034.741,
+          "p99": 6147.564,
+          "p99.9": 6147.564
+        },
+        "load_us": {
+          "p50": 5000.141,
+          "p95": 5531.924,
+          "p99": 5922.957,
+          "p99.9": 5922.957
+        },
+        "load_seconds": 0.204675,
+        "rps": 195.43,
+        "MB_s": 204.925,
+        "cpu_us_req": 1087.006,
+        "cycles_req": 495273.88,
+        "peak_kib": 8472,
+        "warm_rss_delta_kib_connection": 2328.0,
+        "allocations_req": 13.025,
+        "daemon_peak_kib": 23048,
+        "daemon_cpu_us_req": 4764.079,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "clam": {
+          "scans": 40,
+          "queue_us_scan": 0.13,
+          "service_us_scan": 4386.472,
+          "ms_MB": 4.1833
+        }
+      },
+      {
+        "mode": "av",
+        "content": "/image.png",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 3.471,
+        "paired_added_us": {
+          "p50": 538.983,
+          "p95": 620.139,
+          "p99": 684.614,
+          "p99.9": 818.569
+        },
+        "direct_us": {
+          "p50": 187.093,
+          "p95": 225.993,
+          "p99": 284.486,
+          "p99.9": 324.711
+        },
+        "proxy_us": {
+          "p50": 723.832,
+          "p95": 807.336,
+          "p99": 882.533,
+          "p99.9": 991.087
+        },
+        "load_us": {
+          "p50": 751.486,
+          "p95": 849.454,
+          "p99": 909.566,
+          "p99.9": 993.827
+        },
+        "load_seconds": 0.381879,
+        "rps": 1309.31,
+        "MB_s": 1.341,
+        "cpu_us_req": 332.11,
+        "cycles_req": 209168.89,
+        "peak_kib": 6400,
+        "warm_rss_delta_kib_connection": 384.0,
+        "allocations_req": 13.002,
+        "daemon_peak_kib": 23048,
+        "daemon_cpu_us_req": 368.433,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "clam": {
+          "scans": 500,
+          "queue_us_scan": 0.084,
+          "service_us_scan": 477.143,
+          "ms_MB": 465.9598
+        }
+      },
+      {
+        "mode": "both",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 8.78,
+        "paired_added_us": {
+          "p50": 707.847,
+          "p95": 871.197,
+          "p99": 985.361,
+          "p99.9": 1204.388
+        },
+        "direct_us": {
+          "p50": 219.7,
+          "p95": 292.739,
+          "p99": 341.565,
+          "p99.9": 393.9
+        },
+        "proxy_us": {
+          "p50": 930.039,
+          "p95": 1113.702,
+          "p99": 1254.091,
+          "p99.9": 1474.807
+        },
+        "load_us": {
+          "p50": 1017.353,
+          "p95": 1113.577,
+          "p99": 1210.347,
+          "p99.9": 1339.184
+        },
+        "load_seconds": 0.513104,
+        "rps": 974.46,
+        "MB_s": 0.998,
+        "cpu_us_req": 555.173,
+        "cycles_req": 367482.52,
+        "peak_kib": 18324,
+        "warm_rss_delta_kib_connection": 128.0,
+        "allocations_req": 41.002,
+        "daemon_peak_kib": 23048,
+        "daemon_cpu_us_req": 415.813,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "yara": {
+          "scans": 500,
+          "queue_us_scan": 39.218,
+          "service_us_scan": 27.661,
+          "ms_MB": 27.0128
+        },
+        "clam": {
+          "scans": 500,
+          "queue_us_scan": 0.133,
+          "service_us_scan": 544.79,
+          "ms_MB": 532.0217
+        }
+      },
+      {
+        "mode": "both",
+        "content": "/large",
+        "bytes": 1048576,
+        "concurrency": 1,
+        "paired_samples": 40,
+        "completed": 40,
+        "errors": 0,
+        "startup_ms": 8.61,
+        "paired_added_us": {
+          "p50": 5259.934,
+          "p95": 7650.178,
+          "p99": 8435.419,
+          "p99.9": 8435.419
+        },
+        "direct_us": {
+          "p50": 378.023,
+          "p95": 637.518,
+          "p99": 836.396,
+          "p99.9": 836.396
+        },
+        "proxy_us": {
+          "p50": 5657.757,
+          "p95": 8370.662,
+          "p99": 8916.645,
+          "p99.9": 8916.645
+        },
+        "load_us": {
+          "p50": 5613.848,
+          "p95": 5985.907,
+          "p99": 6433.884,
+          "p99.9": 6433.884
+        },
+        "load_seconds": 0.228239,
+        "rps": 175.25,
+        "MB_s": 183.768,
+        "cpu_us_req": 1505.081,
+        "cycles_req": 1160506.45,
+        "peak_kib": 20900,
+        "warm_rss_delta_kib_connection": 3072.0,
+        "allocations_req": 41.025,
+        "daemon_peak_kib": 23700,
+        "daemon_cpu_us_req": 4983.779,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "yara": {
+          "scans": 40,
+          "queue_us_scan": 43.948,
+          "service_us_scan": 116.215,
+          "ms_MB": 0.1108
+        },
+        "clam": {
+          "scans": 40,
+          "queue_us_scan": 0.132,
+          "service_us_scan": 4625.552,
+          "ms_MB": 4.4113
+        }
+      },
+      {
+        "mode": "both",
+        "content": "/image.png",
+        "bytes": 1024,
+        "concurrency": 1,
+        "paired_samples": 500,
+        "completed": 500,
+        "errors": 0,
+        "startup_ms": 9.461,
+        "paired_added_us": {
+          "p50": 691.648,
+          "p95": 768.101,
+          "p99": 818.067,
+          "p99.9": 914.801
+        },
+        "direct_us": {
+          "p50": 206.233,
+          "p95": 253.54,
+          "p99": 277.009,
+          "p99.9": 348.782
+        },
+        "proxy_us": {
+          "p50": 900.938,
+          "p95": 975.477,
+          "p99": 1023.348,
+          "p99.9": 1147.395
+        },
+        "load_us": {
+          "p50": 980.595,
+          "p95": 1079.818,
+          "p99": 1171.165,
+          "p99.9": 1292.53
+        },
+        "load_seconds": 0.495079,
+        "rps": 1009.94,
+        "MB_s": 1.034,
+        "cpu_us_req": 530.687,
+        "cycles_req": 360630.72,
+        "peak_kib": 18708,
+        "warm_rss_delta_kib_connection": 128.0,
+        "allocations_req": 41.002,
+        "daemon_peak_kib": 23700,
+        "daemon_cpu_us_req": 403.92,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0,
+        "yara": {
+          "scans": 500,
+          "queue_us_scan": 37.58,
+          "service_us_scan": 26.554,
+          "ms_MB": 25.9312
+        },
+        "clam": {
+          "scans": 500,
+          "queue_us_scan": 0.127,
+          "service_us_scan": 529.37,
+          "ms_MB": 516.9626
+        }
+      },
+      {
+        "mode": "http",
+        "content": "/small",
+        "bytes": 1024,
+        "concurrency": 32,
+        "paired_samples": 100,
+        "completed": 3200,
+        "errors": 0,
+        "startup_ms": 3.625,
+        "paired_added_us": {
+          "p50": 86.468,
+          "p95": 122.867,
+          "p99": 162.446,
+          "p99.9": 291.835
+        },
+        "direct_us": {
+          "p50": 207.652,
+          "p95": 255.129,
+          "p99": 301.149,
+          "p99.9": 423.053
+        },
+        "proxy_us": {
+          "p50": 291.106,
+          "p95": 328.997,
+          "p99": 363.019,
+          "p99.9": 480.276
+        },
+        "load_us": {
+          "p50": 10583.079,
+          "p95": 20280.045,
+          "p99": 24444.761,
+          "p99.9": 32489.459
+        },
+        "load_seconds": 1.147327,
+        "rps": 2789.09,
+        "MB_s": 2.856,
+        "cpu_us_req": 145.384,
+        "cycles_req": 89686.65,
+        "peak_kib": 7296,
+        "warm_rss_delta_kib_connection": 40.0,
+        "allocations_req": 0.0103,
+        "hits": 0,
+        "misses": 0,
+        "shed": 0,
+        "denied": 0,
+        "lost": 0
+      }
+    ]
+  ],
+  "clamd": "ClamAV 1.5.5",
+  "saturation": {
+    "concurrency": 16,
+    "attempts": 64,
+    "allowed": 10,
+    "rejected_503": 54,
+    "recovery": true
+  }
+}

@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a reproducible defect (do NOT report security vulnerabilities here)
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security vulnerabilities:** Do NOT open a public issue. Follow `SECURITY.md` and use Private Vulnerability Reporting.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Clearly describe the unexpected behavior and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      description: Minimal sanitized config, commands, and inputs (redact all tokens, keys, and internal hosts).
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, kernel version, Rust toolchain version, clamd version (if applicable), build features (`lab=true` or `lab=false`).
+      placeholder: "Linux 6.x x86_64, rustc 1.100.1, lab=false"
+    validations:
+      required: true
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: Safety Confirmation
+      options:
+        - label: I have redacted all bearer tokens, private keys, internal IPs, and sensitive payloads.
+          required: true
+        - label: This is not an exploitable security vulnerability.
+          required: true

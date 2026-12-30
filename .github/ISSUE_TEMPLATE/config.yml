@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability (Private)
+    url: https://github.com/iammac360/aegisproxy/security/advisories/new
+    about: Do not open public issues for security bugs. Use GitHub Private Vulnerability Reporting per SECURITY.md.
+  - name: Support & Usage Questions
+    url: https://github.com/iammac360/aegisproxy/blob/main/SUPPORT.md
+    about: Check SUPPORT.md and documentation before opening a bug report.

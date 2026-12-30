@@ -1,0 +1,3 @@
+HEAD http://origin.test/%20?q=1 HTTP/1.1
+Host: origin.test
+

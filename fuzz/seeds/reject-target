@@ -1,0 +1,3 @@
+GET /%G1 HTTP/1.1
+Host: origin.test
+

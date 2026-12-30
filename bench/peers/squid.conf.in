@@ -1,0 +1,17 @@
+# Squid 6/7. Run only in a private loopback namespace with synthetic credentials.
+http_port 127.0.0.1:18081
+hosts_file /etc/hosts
+acl loopback_client src 127.0.0.1/32
+acl fixture dstdomain -n origin.test
+acl clear_port port 18080
+acl tls_port port 18443
+acl fetch method GET
+acl tunnel method CONNECT
+acl lab_token req_header Proxy-Authorization ^Bearer[[:space:]]@TOKEN@$
+http_access allow loopback_client fixture lab_token clear_port fetch
+http_access allow loopback_client fixture lab_token tls_port tunnel
+http_access deny all
+cache deny all
+access_log none
+forwarded_for delete
+via off

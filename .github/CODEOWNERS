@@ -1,0 +1,19 @@
+# Default code ownership for repository governance and security-sensitive paths.
+# Update handles if transferring repository to a dedicated GitHub organization.
+
+* @iammac360
+
+# Security-critical paths require explicit maintainer review
+/src/ @iammac360
+/Cargo.toml @iammac360
+/Cargo.lock @iammac360
+/fuzz/Cargo.toml @iammac360
+/fuzz/Cargo.lock @iammac360
+/deny.toml @iammac360
+/Dockerfile @iammac360
+/rust-toolchain.toml @iammac360
+/.github/ @iammac360
+/SECURITY.md @iammac360
+/docs/security-audit.md @iammac360
+/docs/supply-chain-security.md @iammac360
+/docs/build-hardening.md @iammac360

@@ -1,0 +1,2 @@
+# Preserve exact HTTP framing in the fuzz seeds.
+fuzz/seeds/* binary

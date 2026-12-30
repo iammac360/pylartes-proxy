@@ -1,0 +1,57 @@
+# Replace this placeholder with a SHA-256 digest of a random bearer token.
+# Keep this file and private keys readable only by their owner.
+listen = "127.0.0.1:8080"
+
+[limits]
+connections = 256
+requests = 128
+dns = 16
+handshakes = 16
+body_bytes = 8388608
+buffered_bytes = 67108864
+yara = 4
+clam = 4
+waiters = 16
+queue_ms = 50
+scan_ms = 3000
+session_secs = 300
+
+[[tenant]]
+name = "demo"
+token_sha256 = "REPLACE_WITH_SHA256"
+
+# Required for D. Set version to the exact response to zVERSION, excluding NUL.
+# clam = { socket = "/run/clamav/clamd.ctl", version = "ClamAV ENGINE/DB/DATE" }
+
+[[tenant.rule]]
+id = "demo_marker"
+severity = 7
+pattern = "PYLARTES-YARA-FIXTURE"
+
+[[tenant.route]]
+host = "example.com"
+port = 80
+protocol = "http"
+class = "A"
+
+[[tenant.route]]
+host = "example.com"
+port = 443
+protocol = "connect"
+class = "A"
+
+# Add only for a host you operate and have permission to inspect.
+# [[tenant.route]]
+# host = "files.example.org"
+# port = 443
+# protocol = "connect"
+# class = "C"
+# cache_entries = 128
+# cache_max_bytes = 1024
+# scan_unknown = true
+# [tenant.route.inspect]
+# consent = true
+# certificate = "/run/pylartes/leaf.pem"
+# inspection_ca = "/run/pylartes/inspection-ca.pem"
+# key = "/run/pylartes/leaf.key"
+# upstream_ca = "/run/pylartes/enterprise-roots.pem"

@@ -1,0 +1,101 @@
+name: Performance Regression
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_dedicated_gate:
+        description: "Run authoritative latency & allocation gates on isolated self-hosted benchmark runner"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke-benchmark:
+    name: Hosted Smoke Benchmark (Non-Gating)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.100.1"
+
+      - name: Build loopback-lab binary
+        run: cargo build --locked --release --features loopback-lab
+
+      - name: Run gate unit tests and informational smoke benchmark
+        run: |
+          python3 -m unittest discover -s bench
+          python3 bench/run.py --samples 20 --large-samples 3 --concurrency 4 > "$RUNNER_TEMP/smoke-bench.json"
+
+      - name: Upload informational smoke benchmark artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-benchmark-results
+          retention-days: 7
+          path: ${{ runner.temp }}/smoke-bench.json
+
+  dedicated-regression-gate:
+    name: Authoritative Latency & Allocation Gate
+    # Strictly isolated: manual dispatch on default branch only, never untrusted PRs.
+    # Requires protected environment approval and dedicated disposable benchmark runner.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref_name == github.event.repository.default_branch &&
+      inputs.run_dedicated_gate == true &&
+      vars.PYLARTES_PERF_ENABLED == '1'
+    needs: [smoke-benchmark]
+    environment: benchmark
+    runs-on: [self-hosted, linux, x64, pylartes-benchmark]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      PYLARTES_DEDICATED: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and check loopback-lab with clamd
+        run: |
+          cargo build --locked --release --features loopback-lab
+          python3 bench/check.py --clamd
+
+      - name: Run authoritative latency benchmark and compare against reviewed baseline
+        run: |
+          python3 bench/run.py --clamd --samples 10000 --large-samples 500 --repeats 7 > "$RUNNER_TEMP/candidate.json"
+          python3 bench/gate.py /var/lib/pylartes-benchmark/reviewed.json "$RUNNER_TEMP/candidate.json"
+
+      - name: Run allocation regression benchmark and compare against reviewed baseline
+        run: |
+          cargo build --locked --release --features loopback-lab,alloc-stats
+          python3 bench/run.py --clamd --samples 1000 --large-samples 100 --repeats 7 > "$RUNNER_TEMP/alloc.json"
+          python3 bench/gate.py /var/lib/pylartes-benchmark/alloc.json "$RUNNER_TEMP/alloc.json"
+
+      - name: Upload benchmark gate artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dedicated-benchmark-gate
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/candidate.json
+            ${{ runner.temp }}/alloc.json
