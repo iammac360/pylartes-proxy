@@ -7,13 +7,15 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import h11
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from lab import BIN, FILES, PDF, YARA, Lab, wait_until
+from lab import BIN, FILES, PDF, YARA, Lab, credentials, wait_until
 from metrics import export
 from run import sample
 
@@ -170,6 +172,44 @@ class Security(unittest.TestCase):
             with self.lab.connect("yara") as c:
                 c.sock.sendall(self.raw("yara", "POST", 2097153))
                 self.assertIn(b" 413 ", c.sock.recv(512))
+
+    def test_truncated_stream_never_appends_an_error_or_next_response(self):
+        lab = self.lab
+        lab.origin.wire = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n" + PDF
+        before = len(lab.origin.received)
+        with self.proxy("http"), lab.connect("http") as c:
+            c.sock.sendall(self.raw(path="/wire") + self.raw())
+            with c.sock.makefile("rb") as reader:
+                header, body = reader.read().split(b"\r\n\r\n", 1)
+            self.assertTrue(header.startswith(b"HTTP/1.1 200 "))
+            self.assertEqual(body, PDF)
+            self.assertEqual(len(lab.origin.received), before + 1)
+
+    def test_abort_during_inspected_write_releases_capacity(self):
+        lab = self.lab
+        size = 8 << 20
+        # Far larger than the local send window. Observe the verdict and
+        # first bytes before cancelling a deliberately stalled downstream.
+        config = lab.config(["yara"], f"buffered_bytes={size}").replace(
+            "body_bytes=2097152", f"body_bytes={size}"
+        )
+        data = PDF + b"x" * (size - len(PDF))
+        with patch.dict(FILES, {"/stalled": data}), lab.proxy(config):
+            with lab.connect("yara") as c:
+                c.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                c.sock.sendall(self.raw("yara", path="/stalled"))
+                with c.sock.makefile("rb") as reader:
+                    self.assertIn(b" 200 ", reader.readline())
+                    while (line := reader.readline()) != b"\r\n":
+                        self.assertTrue(line)
+                    self.assertEqual(reader.read(len(PDF)), PDF)
+                snapshot = sample(lab)
+                self.assertEqual(snapshot["counts"]["yara"]["count"], 1)
+                self.assertEqual(snapshot["gauges"]["buffered_bytes"], size)
+                self.once("yara", code=503)
+            wait_until(lambda: sample(lab)["gauges"]["buffered_bytes"] == 0)
+            self.once("yara")
+            self.once("yara", "/yara", 403)
 
     def test_admission_slow_connections_and_recovery(self):
         with self.proxy("http", limits="connections=2\nsession_secs=1"):
@@ -347,6 +387,79 @@ class Security(unittest.TestCase):
 
             with concurrent.futures.ThreadPoolExecutor(4) as pool:
                 list(pool.map(verified, range(8)))
+
+    def test_fatal_tls_alert_after_connect_releases_only_slot(self):
+        lab = self.lab
+        host = f"origin.test:{lab.secure.server_port}"
+        connect = f"CONNECT {host} HTTP/1.1\r\nHost: {host}\r\n{lab.auth('tls')}\r\n"
+        with self.proxy("tls", limits="handshakes=1"):
+            with socket.create_connection(
+                ("127.0.0.1", lab.proxy_port), timeout=3
+            ) as sock:
+                sock.sendall(connect.encode())
+                with sock.makefile("rb") as reader:
+                    self.assertEqual(
+                        reader.readline(), b"HTTP/1.1 200 Connection Established\r\n"
+                    )
+                    self.assertEqual(reader.readline(), b"\r\n")
+                    with self.assertRaises(ConnectionRefusedError) as err:
+                        lab.connect("tls")
+                    self.assertEqual(err.exception.args, (503,))
+                    # Fatal handshake_failure on the downstream TLS leg.
+                    sock.sendall(bytes.fromhex("15 03 03 00 02 02 28"))
+                    self.assertNotIn(b"HTTP/", reader.read())
+            wait_until(lambda: sample(lab)["gauges"]["handshakes"] == 0)
+            self.once("tls")
+            self.assertEqual(sample(lab)["counts"]["tls_bypass"], 0)
+
+    def test_root_and_credential_churn(self):
+        lab = self.lab
+        with tempfile.TemporaryDirectory(dir=lab.tmp) as tmp:
+            credentials(Path(tmp))
+            original = lab.config(["tls", "cached"])
+            # Independently issued leaf, new trust root and new bearer for the same tenant.
+            with patch.dict(lab.tokens, {"cached": lab.tokens["yara"]}):
+                rotated = lab.config(["tls", "cached"]).replace(
+                    f"{lab.tmp}/inspection.", f"{tmp}/inspection."
+                )
+            roots = [
+                lab.ca["inspection"],
+                ssl.create_default_context(cafile=f"{tmp}/inspection.ca.pem"),
+            ]
+            saved = lab.tokens["cached"]
+            with (
+                patch.dict(lab.ca),
+                patch.dict(lab.tokens),
+                lab.proxy(original) as proc,
+            ):
+
+                def publish(config, expected):
+                    before = lab.log.read_text().count(expected)
+                    lab.write(config)
+                    proc.send_signal(signal.SIGHUP)
+                    wait_until(lambda: lab.log.read_text().count(expected) > before)
+
+                for index in range(1, 7):
+                    new = index % 2
+                    old_auth = lab.auth("cached")
+                    with lab.connect("cached") as old:
+                        self.assertEqual(old.request()[0], 200)
+                        # A mismatched inspection root must leave the old generation usable.
+                        candidate = rotated if new else original
+                        bad = candidate.replace("inspection.ca.pem", "origin.ca.pem")
+                        publish(bad, "reload rejected")
+                        self.assertEqual(old.request()[0], 200)
+                        publish(candidate, "reload activated")
+                        self.assertEqual(old.sock.recv(1), b"")
+                    with self.assertRaises(ssl.SSLCertVerificationError):
+                        lab.connect("tls")
+                    lab.ca["inspection"] = roots[new]
+                    lab.tokens["cached"] = lab.tokens["yara"] if new else saved
+                    self.once("tls")
+                    self.once("cached", code=407, auth=old_auth)
+                    self.once("cached", "/yara", 403)
+                    wait_until(lambda: sample(lab)["gauges"]["active_connections"] == 0)
+                self.assertEqual(sample(lab)["counts"]["reload_failed"], 6)
 
     def test_cache_context_and_policy_revocation(self):
         l = self.lab

@@ -1,8 +1,12 @@
 """Run after cargo build --release --locked --features loopback-lab."""
 
+import fcntl
 import signal
+import socket
+import struct
 import subprocess
 import sys
+import termios
 from concurrent.futures import ThreadPoolExecutor
 
 from lab import AV, BIN, FILES, PDF, YARA, Lab, wait_until
@@ -137,7 +141,72 @@ def check(real=False):
                 [BIN, lab.write(invalid)], check=False, capture_output=True, timeout=5
             )
             assert result.returncode != 0
+        if real:
+            interrupt_instream(lab)
         print(f"PASS proxy integration ({lab.av_version})")
+
+
+def interrupt_instream(lab):
+    """Stop only our disposable clamd after it consumes an unfinished INSTREAM."""
+    gate = str(lab.tmp / "interrupt.sock")
+    config = lab.config(["av", "http"], "clam=1\nscan_ms=5000")
+    # Pause the terminator at a local relay. Killing on a timer can instead
+    # catch PING, VERSION or a scan that already returned a verdict.
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(gate)
+        listener.listen(2)
+        listener.settimeout(4)
+        with (
+            lab.proxy(config.replace(lab.socket_path, gate)) as proxy,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            before = len(lab.origin.received)
+            pending = pool.submit(expect, lab, "av", 503, data=PDF)
+            probes = {b"zPING\0", b"zVERSION\0"}
+            for _ in range(3):
+                with (
+                    listener.accept()[0] as incoming,
+                    socket.socket(socket.AF_UNIX) as daemon,
+                    incoming.makefile("rb") as reader,
+                ):
+                    incoming.settimeout(3)
+                    daemon.settimeout(3)
+                    daemon.connect(lab.socket_path)
+                    command = reader.read(6)
+                    if command != b"zPING\0":
+                        command += reader.read(3)
+                    if command in probes:
+                        probes.remove(command)
+                        daemon.sendall(command)
+                        with daemon.makefile("rb") as reply:
+                            incoming.sendall(reply.read(1025))
+                        continue
+                    assert not probes and command + reader.read(1) == b"zINSTREAM\0"
+                    chunk = struct.pack("!I", len(PDF)) + PDF
+                    assert reader.read(len(chunk) + 4) == chunk + bytes(4)
+                    daemon.sendall(b"zINSTREAM\0" + chunk)
+                    # Linux TIOCOUTQ reports bytes still queued on the Unix socket.
+                    wait_until(
+                        lambda: (
+                            fcntl.ioctl(daemon, termios.TIOCOUTQ, bytes(4)) == bytes(4)
+                        ),
+                        seconds=2,
+                    )
+                    assert not pending.done() and lab.daemon.poll() is None
+                    lab.daemon.kill()
+                    assert lab.daemon.wait(2) == -signal.SIGKILL
+                    assert daemon.recv(1) == b""
+            pending.result(3)
+            assert len(lab.origin.received) == before
+            expect(lab, "http", 200)
+            # The sole slot must be usable again after a validated replacement.
+            with Lab(True) as replacement:
+                assert replacement.av_version == lab.av_version
+                lab.write(config.replace(lab.socket_path, replacement.socket_path))
+                proxy.send_signal(signal.SIGHUP)
+                wait_until(lambda: "reload activated" in lab.log.read_text())
+                expect(lab, "av", 200)
+                expect(lab, "av", 403, "/virus")
 
 
 def faults(lab):
@@ -171,6 +240,8 @@ def faults(lab):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("integration checks require Python assertions")
     check()
     if "--clamd" in sys.argv:
         check(True)
