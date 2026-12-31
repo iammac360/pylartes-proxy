@@ -83,6 +83,27 @@ fn normal_build_checks_example_and_denies_untrusted_requests() {
         );
     }
     drop(server);
+    let shared = config.replace(
+        "[[tenant.rule]]",
+        "clam = { socket = \"/x\", version = \"ClamAV 1/1/x\" }\n[[tenant.rule]]",
+    );
+    let class_c = config.replacen("class = \"A\"", "class = \"C\"", 1);
+    let preview = |c: &str| c.replace("isolation = \"required\"", "isolation = \"preview\"");
+    for (candidate, reason) in [
+        (class_c.clone(), "supervised scanner required"),
+        // Preview admits only the shared daemon, never in-process YARA.
+        (preview(&class_c), "supervised scanner required"),
+        (shared.clone(), "shared scanner socket"),
+        (preview(&shared), "isolation=Preview"),
+    ] {
+        fs::write(&path, candidate).unwrap();
+        let mut launched = launch();
+        let mut diagnostic = String::new();
+        BufReader::new(launched.0.stderr.take().unwrap())
+            .read_line(&mut diagnostic)
+            .unwrap();
+        assert!(diagnostic.contains(reason), "{reason}: {diagnostic}");
+    }
     file.set_permissions(fs::Permissions::from_mode(0o640))
         .unwrap();
     let mut denied = launch();

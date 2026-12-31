@@ -19,7 +19,7 @@ use tokio::{
 };
 use yara_x::{Compiler, Scanner};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Literal {
     id: String,
@@ -27,7 +27,7 @@ pub struct Literal {
     severity: u8,
 }
 pub struct Rules {
-    compiled: yara_x::Rules,
+    pub(crate) compiled: yara_x::Rules,
     severity: HashMap<String, u8>,
 }
 
@@ -154,6 +154,7 @@ impl Verdicts {
 struct Pool {
     active: Arc<Semaphore>,
     waiting: Semaphore,
+    size: (usize, usize),
     budget: Duration,
 }
 impl Pool {
@@ -161,8 +162,16 @@ impl Pool {
         Self {
             active: Arc::new(Semaphore::new(n)),
             waiting: Semaphore::new(l.waiters),
+            size: (n, l.waiters),
             budget: Duration::from_millis(l.queue_ms),
         }
+    }
+    /// Occupied includes abandoned leases whose supervisor has not confirmed reaping.
+    fn gauges(&self) -> (usize, usize) {
+        (
+            self.size.0 - self.active.available_permits(),
+            self.size.1 - self.waiting.available_permits(),
+        )
     }
     async fn enter(&self) -> Result<OwnedSemaphorePermit> {
         if let Ok(p) = self.active.clone().try_acquire_owned() {
@@ -273,6 +282,23 @@ fn allowed(ctx: &Context<'_>, body: &Body<'_>, prefix: &[u8]) -> bool {
     }
 }
 
+impl Context<'_> {
+    async fn supervised(
+        &self,
+        workers: &crate::worker::Workers,
+        av: bool,
+        data: &[u8],
+        deadline: Duration,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<()> {
+        let mut retired = self.retired.subscribe();
+        tokio::select! {
+            biased;
+            _=retired.wait_for(|v| *v)=>Err(Failure(403)),
+            result=workers.scan(av,data,deadline,permit)=>result,
+        }
+    }
+}
 impl Pipeline {
     pub fn new(l: &Limits) -> Self {
         Self {
@@ -286,12 +312,38 @@ impl Pipeline {
     pub fn available_bytes(&self) -> usize {
         self.bytes.available_permits()
     }
+    /// Occupied and waiting counts for YARA, then ClamAV.
+    pub fn gauges(&self) -> [(usize, usize); 2] {
+        [self.yara.gauges(), self.clam.gauges()]
+    }
     async fn yara(&self, ctx: &Context<'_>, held: Held) -> Result<Held> {
         let rules = ctx.tenant.rules.clone().ok_or(Failure(503))?;
         let counts = ctx.metrics.counts.clone();
         let queued = Instant::now();
         let permit = self.yara.enter().await?;
         let deadline = self.deadline;
+        if let Some(workers) = ctx.tenant.workers.as_ref().filter(|w| w.has(false)) {
+            let start = Instant::now();
+            counts.yara_queue.observe(start - queued);
+            let _service = counts.yara_service.timer();
+            let verdict = ctx
+                .supervised(workers, false, &held.data, deadline, permit)
+                .await;
+            counts
+                .yara
+                .record(held.data.len(), start - queued, start.elapsed());
+            if verdict == Err(Failure(403)) {
+                ctx.metrics.event(format!(
+                    "block engine=yara tenant={} version={}",
+                    ctx.tenant.name, ctx.version
+                ));
+            }
+            verdict?;
+            return Ok(held);
+        }
+        if !cfg!(feature = "loopback-lab") {
+            return Err(Failure(503));
+        }
         let worker = tokio::task::spawn_blocking(move || {
             // Ownership follows the blocking worker even if the network future is cancelled.
             let _permit = permit;
@@ -363,16 +415,25 @@ impl Pipeline {
             })?;
         }
         if ctx.route.class == Class::D {
-            let clam = ctx.tenant.clam.as_ref().ok_or(Failure(503))?;
             let queued = Instant::now();
-            let _slot = self.clam.enter().await.inspect_err(|_| {
+            let permit = self.clam.enter().await.inspect_err(|_| {
                 counts.clam_failed.fetch_add(1, Relaxed);
             })?;
             let start = Instant::now();
             counts.clam_queue.observe(start - queued);
-            let verdict = timeout(self.deadline, clamd(clam, &held.data))
-                .await
-                .unwrap_or(Err(Failure(504)));
+            let verdict = if let Some(workers) = ctx.tenant.workers.as_ref().filter(|w| w.has(true))
+            {
+                ctx.supervised(workers, true, &held.data, self.deadline, permit)
+                    .await
+            } else if let Some(clam) = &ctx.tenant.shared_clam {
+                // Preview only. Releasing this permit says nothing about daemon work.
+                let _permit = permit;
+                timeout(self.deadline, clamd(clam, &held.data, None))
+                    .await
+                    .unwrap_or(Err(Failure(504)))
+            } else {
+                Err(Failure(503))
+            };
             counts.clam_service.observe(start.elapsed());
             if let Err(Failure(code)) = verdict
                 && code != 403
@@ -480,22 +541,31 @@ async fn reply(s: UnixStream) -> Result<Vec<u8>> {
     }
     Ok(buf)
 }
-async fn command(c: &Clam, cmd: &[u8]) -> Result<UnixStream> {
+async fn command(c: &Clam, pid: Option<u32>, cmd: &[u8]) -> Result<UnixStream> {
     let mut s = UnixStream::connect(&c.socket)
         .await
         .map_err(|_| Failure(503))?;
+    if let Some(pid) = pid
+        && s.peer_cred().map_err(|_| Failure(503))?.pid() != Some(pid as i32)
+    {
+        return Err(Failure(503));
+    }
     s.write_all(cmd).await.map_err(|_| Failure(503))?;
     Ok(s)
 }
-async fn clamd(c: &Clam, data: &[u8]) -> Result<()> {
+pub(crate) async fn probe(c: &Clam, pid: Option<u32>) -> Result<()> {
     let (ping, version) = tokio::try_join!(
-        async { reply(command(c, b"zPING\0").await?).await },
-        async { reply(command(c, b"zVERSION\0").await?).await },
+        async { reply(command(c, pid, b"zPING\0").await?).await },
+        async { reply(command(c, pid, b"zVERSION\0").await?).await },
     )?;
     if ping != b"PONG" || version != c.version.as_bytes() {
         return Err(Failure(503));
     }
-    let mut s = command(c, b"zINSTREAM\0").await?;
+    Ok(())
+}
+pub(crate) async fn clamd(c: &Clam, data: &[u8], pid: Option<u32>) -> Result<()> {
+    probe(c, pid).await?;
+    let mut s = command(c, pid, b"zINSTREAM\0").await?;
     for chunk in data.chunks(65536) {
         s.write_u32(chunk.len() as u32)
             .await
@@ -505,7 +575,7 @@ async fn clamd(c: &Clam, data: &[u8]) -> Result<()> {
     s.write_u32(0).await.map_err(|_| Failure(503))?;
     let answer = reply(s).await?;
     if answer == b"stream: OK" {
-        if reply(command(c, b"zVERSION\0").await?).await? != c.version.as_bytes() {
+        if reply(command(c, pid, b"zVERSION\0").await?).await? != c.version.as_bytes() {
             return Err(Failure(503));
         }
         Ok(())

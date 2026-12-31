@@ -23,6 +23,8 @@ use tokio_rustls::rustls::{
 struct File {
     listen: SocketAddr,
     #[serde(default)]
+    isolation: Isolation,
+    #[serde(default)]
     limits: Limits,
     tenant: Vec<TenantFile>,
 }
@@ -66,6 +68,7 @@ struct TenantFile {
     name: String,
     token_sha256: String,
     route: Vec<RouteFile>,
+    workers: Option<crate::worker::Endpoints>,
     #[serde(default)]
     rule: Vec<Literal>,
     clam: Option<Clam>,
@@ -77,6 +80,15 @@ pub struct Clam {
     pub version: String,
 }
 
+/// Required admits only supervised scanner slots. Preview additionally accepts an
+/// operator's shared clamd, whose work the proxy can neither bound nor terminate.
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Isolation {
+    #[default]
+    Required,
+    Preview,
+}
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Debug)]
 pub enum Class {
     A,
@@ -134,10 +146,13 @@ pub struct Tenant {
     digest: [u8; 32],
     pub routes: Vec<Route>,
     pub rules: Option<Arc<scan::Rules>>,
-    pub clam: Option<Clam>,
+    pub workers: Option<crate::worker::Workers>,
+    /// Shared daemon without a termination boundary. Set only under preview isolation.
+    pub shared_clam: Option<Clam>,
 }
 pub struct Snapshot {
     pub listen: SocketAddr,
+    pub isolation: Isolation,
     pub limits: Limits,
     pub tenants: Vec<Tenant>,
     pub version: String,
@@ -277,6 +292,8 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
     );
     let mut tenants: Vec<Tenant> = Vec::new();
     let mut cache_capacity = 0;
+    let preview = cfg.isolation == Isolation::Preview;
+    let mut slots = HashSet::new();
     for t in cfg.tenant {
         let digest = decode(&t.token_sha256).context("expected SHA-256 token digest")?;
         ensure!(
@@ -289,6 +306,22 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
         ensure!(
             (1..=256).contains(&t.route.len()),
             "expected 1..256 routes per tenant"
+        );
+        let workers = t
+            .workers
+            .map(|e| crate::worker::Workers::new(e, &t.name, &t.rule, t.clam.as_ref(), preview))
+            .transpose()?;
+        ensure!(
+            workers
+                .iter()
+                .flat_map(|w| w.paths())
+                .all(|p| slots.insert(p.to_owned())),
+            "worker endpoints must be exclusive to one tenant and engine"
+        );
+        let supervised = |av| workers.as_ref().is_some_and(|w| w.has(av));
+        ensure!(
+            t.clam.is_none() || supervised(true) || preview,
+            "shared scanner socket requires isolation = \"preview\""
         );
         let rules = scan::compile(&t.name, &t.rule)?.map(Arc::new);
         if let Some(c) = &t.clam {
@@ -308,6 +341,19 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
         let mut unique = HashSet::new();
         let mut routes = Vec::new();
         for r in t.route {
+            if matches!(r.class, Class::C | Class::D) {
+                // In-process YARA never leaves the lab, even under preview isolation.
+                ensure!(
+                    rules.is_none()
+                        || supervised(false)
+                        || (cfg!(feature = "loopback-lab") && preview),
+                    "supervised scanner required"
+                );
+                ensure!(
+                    workers.is_none() || r.cache_entries == 0,
+                    "worker verdicts cannot be cached"
+                );
+            }
             ensure!(
                 hostname(&r.host)
                     && r.host == r.host.to_ascii_lowercase()
@@ -371,12 +417,16 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
             digest,
             routes,
             rules,
-            clam: t.clam,
+            shared_clam: t
+                .clam
+                .filter(|_| !workers.as_ref().is_some_and(|w| w.has(true))),
+            workers,
         });
     }
     Ok(Snapshot {
         retired: tokio::sync::watch::channel(false).0,
         listen: cfg.listen,
+        isolation: cfg.isolation,
         limits: cfg.limits,
         tenants,
         version: format!("{:x}", Sha256::digest(raw.as_bytes())),

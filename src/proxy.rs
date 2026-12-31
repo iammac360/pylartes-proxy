@@ -52,6 +52,7 @@ impl Server {
         }
     }
     pub fn gauges(&self, l: &Limits, active: usize) -> serde_json::Value {
+        let [yara, clam] = self.pipeline.gauges();
         serde_json::json!({
             "active_connections":active,
             "in_flight":l.requests-self.requests.available_permits(),
@@ -59,6 +60,10 @@ impl Server {
             "handshakes":l.handshakes-self.handshakes.available_permits(),
             "buffered_bytes":l.buffered_bytes-self.pipeline.available_bytes(),
             "buffer_limit_bytes":l.buffered_bytes,
+            "yara_occupied":yara.0,
+            "yara_waiting":yara.1,
+            "clam_occupied":clam.0,
+            "clam_waiting":clam.1,
         })
     }
     async fn finish<W: AsyncWrite + Unpin>(&self, client: &mut W, result: Result<()>) {

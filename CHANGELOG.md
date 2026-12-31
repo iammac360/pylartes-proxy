@@ -14,6 +14,10 @@ once `0.1.0` is formally released.
 - **Prometheus metrics namespace:** Renamed exported metrics prefix in `bench/metrics.py` from `aegis_*` to `pylartes_*`.
 - **Benchmark CI environment variables & runner labels:** Renamed `AEGIS_PERF_ENABLED`, `AEGIS_DEDICATED`, `aegis-benchmark`, and `/var/lib/aegis-benchmark/` to `PYLARTES_PERF_ENABLED`, `PYLARTES_DEDICATED`, `pylartes-benchmark`, and `/var/lib/pylartes-benchmark/`.
 
+### Changed (Breaking — Scanner isolation)
+- **Supervised scanner slots:** class C and D routes now require `tenant.workers` endpoints served by `pylartes --slot`. Each slot owns one killable child per tenant, engine and generation ([ADR 013](docs/adr/013-bounded-scanner-workers.md), [contract](docs/scanner-slots.md)).
+- **`isolation` setting:** defaults to `required`, which rejects shared clamd sockets. `preview` keeps them without a termination guarantee.
+
 ### Added
 - Dual open-source licensing under `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`, and `Cargo.toml` SPDX metadata), verified compatible with all 243 root and 16 fuzz Rust dependencies.
 - Phase 1 vertical slice: loopback authenticated HTTP/1.1 forward proxy, opaque and opt-in inspected CONNECT tunnels (`rustls` + `aws-lc-rs`), deny-by-default exact destination allowlisting with public DNS/IP validation, Class A–E inspection pipeline, YARA-X literal rule engine with scoped FIFO cache, external `clamd` Unix-socket scanning, atomic `SIGHUP` snapshot reload, structured redacted telemetry, parser fuzz harness, and isolated Blood comparison kernels.

@@ -4,6 +4,7 @@ mod metrics;
 mod policy;
 mod proxy;
 mod scan;
+mod worker;
 #[cfg(feature = "alloc-stats")]
 #[global_allocator]
 static ALLOC: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
@@ -42,7 +43,9 @@ async fn reload(
         let candidate = tokio::task::spawn_blocking(move || policy::load(&file)).await;
         match candidate {
             Ok(Ok(next))
-                if next.listen == active.load().listen && next.limits == active.load().limits =>
+                if next.listen == active.load().listen
+                    && next.isolation == active.load().isolation
+                    && next.limits == active.load().limits =>
             {
                 let old = active.swap(Arc::new(next));
                 old.retired.send_replace(true);
@@ -54,9 +57,9 @@ async fn reload(
             }
             _ => {
                 server.metrics.counts.reload_failed.fetch_add(1, Relaxed);
-                server
-                    .metrics
-                    .event("reload rejected invalid candidate or changed listener/limits".into());
+                server.metrics.event(
+                    "reload rejected invalid candidate or changed listener/isolation/limits".into(),
+                );
             }
         }
     }
@@ -64,6 +67,20 @@ async fn reload(
 }
 
 fn main() -> anyhow::Result<()> {
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some(mode @ ("--yara-worker" | "--av-worker")) => return worker::child(mode, args),
+        Some("--slot") => {
+            let path = args
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("missing slot configuration"))?;
+            return tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(worker::supervise(&path));
+        }
+        _ => {}
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -96,9 +113,10 @@ async fn run() -> anyhow::Result<()> {
     let mut tasks = JoinSet::new();
     let mut report = tokio::time::interval(Duration::from_secs(5));
     eprintln!(
-        "ready listen={} lab={} version={}",
+        "ready listen={} lab={} isolation={:?} version={}",
         listener.local_addr()?,
         cfg!(feature = "loopback-lab"),
+        active.load().isolation,
         active.load().version
     );
     loop {

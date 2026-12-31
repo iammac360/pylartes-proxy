@@ -344,8 +344,9 @@ LogTime yes
             else self.origin
         ).server_port
 
-    def config(self, modes=None, limits=""):
-        text = f'listen="127.0.0.1:0"\n[limits]\nbody_bytes=2097152\n{limits}\n'
+    def config(self, modes=None, limits="", isolation="preview"):
+        # Fixtures without slots use the shared fake daemon and in-process YARA.
+        text = f'listen="127.0.0.1:0"\nisolation="{isolation}"\n[limits]\nbody_bytes=2097152\n{limits}\n'
         for mode in modes or self.tokens:
             cls = {
                 "prefix": "B",

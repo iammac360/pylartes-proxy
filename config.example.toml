@@ -1,6 +1,9 @@
 # Replace this placeholder with a SHA-256 digest of a random bearer token.
 # Keep this file and private keys readable only by their owner.
 listen = "127.0.0.1:8080"
+# Default. Classes C and D need supervised slots, see docs/scanner-slots.md.
+# "preview" also accepts a shared clamd whose work the proxy cannot terminate.
+isolation = "required"
 
 [limits]
 connections = 256
@@ -21,7 +24,9 @@ name = "demo"
 token_sha256 = "REPLACE_WITH_SHA256"
 
 # Required for D. Set version to the exact response to zVERSION, excluding NUL.
-# clam = { socket = "/run/clamav/clamd.ctl", version = "ClamAV ENGINE/DB/DATE" }
+# clam = { socket = "/run/pylartes-demo_av/clamd.sock", version = "ClamAV ENGINE/DB/DATE" }
+# Required for C and D. Use distinct service accounts, never the proxy's.
+# workers = { generation = "g1", uid = 40001, yara = "/run/pylartes-demo_yara/slot", clam_uid = 40002, clam = "/run/pylartes-demo_av/slot" }
 
 [[tenant.rule]]
 id = "demo_marker"
@@ -46,8 +51,6 @@ class = "A"
 # port = 443
 # protocol = "connect"
 # class = "C"
-# cache_entries = 128
-# cache_max_bytes = 1024
 # scan_unknown = true
 # [tenant.route.inspect]
 # consent = true

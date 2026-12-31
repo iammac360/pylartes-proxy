@@ -27,6 +27,7 @@ Total locked Rust graph: **243 crates** in `Cargo.lock` (16 direct + 227 transit
 | `tokio-rustls` | `0.26` | `0.26.6` | `0.26.6` | normal (`aws_lc_rs`, `tls12`) | TLS client & server termination | `MIT OR Apache-2.0` | Up to date |
 | `toml` | `1` | `1.2.3+spec-1.1.0` | `1.2.3+spec-1.1.0` | normal | Configuration file parsing | `MIT OR Apache-2.0` | Up to date |
 | `webpki-roots` | `1` | `1.0.12` | `1.0.12` | normal | Mozilla root CA trust anchors | `CDLA-Permissive-2.0` | Up to date |
+| `rustix` | `1.1.7` | `1.1.7` | `1.1.7` | normal (`time`, `process`) | Monotonic clock, parent-death signal and process identity for scanner slots, without `unsafe` here | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | Already locked transitively |
 | `yara-x` | `=1.25.0` | `1.25.0` | `1.25.0` | normal (exact pin, minimal features) | In-process YARA rule compilation & scanning | `BSD-3-Clause` | Up to date (pinned) |
 | `proptest` | `1` | `1.12.0` | `1.12.0` | dev-only | Property-based policy/parser testing | `MIT OR Apache-2.0` | Up to date |
 
