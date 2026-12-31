@@ -2,6 +2,22 @@
 
 **Pylartes remains an engineering preview. M0 is open.** The local checks below cover the current branch. Container, isolation and dedicated performance gates still prevent release sign-off.
 
+## M0 evidence remediation
+
+The old gate could miss a 50% throughput regression when a nested latency key overwrote `rps`. The [v2 contract](../bench/README.md#matrix-evidence-v2) restricts percentile names, rejects duplicate keys and checks counts, units, rates and scanner evidence. The five archived matrices still validate as legacy diagnostics. They cannot establish timeout rates or qualify as regression baselines. [ADR 012](adr/012-benchmark-evidence.md) explains why recapture is required.
+
+The lab now unwinds partial construction and joins owned servers. Interrupted readiness checks exercise a private Unix socket and a real child process. The runner preserves completed cells and the initiating worker error on failed trials. It stops dispatching new work on cancellation. In-flight socket calls can still take until their timeout.
+
+| Gate | Local evidence |
+|---|---|
+| Passed | Both Rust format checks, Clippy, default and all-feature tests, release builds and the `lab=false` test. All 15 security tests and simulated and real ClamAV 1.5.5 interruption and recovery checks passed with synthetic inputs. |
+| Passed | 31 Python tests on each interpreter, covering 22 gate tests, six accounting tests and three fixture tests. Both dependency graphs passed audit and policy checks with the existing cargo-deny warnings. |
+| Passed | Local v2 smoke checks completed 198 requests in 14 cells, 330 in 24 real-scanner cells and 330 in 24 allocation-instrumented cells. The two separate 64-attempt saturation trials reconciled and recovered. A forced scanner stall produced one attempted request, zero completions, one request timeout and one overlapping scanner timeout. The gate rejected the incomplete report. |
+| Partial | Container script syntax and imports from the allowed build context passed. The runtime image configuration is unchanged. These short local runs exercise reporting and provide no authoritative latency comparison. |
+| Blocked | No reachable Docker engine, dedicated benchmark runner or qualified peer deployment. Recapture both reviewed baselines on the dedicated runner. |
+| Not implemented | Isolated scanner termination and per-tenant fairness guarantees. |
+| Not assessed | Hosted checks and release provenance for these local edits. |
+
 ## M0 follow-up · 2026-12-31
 
 The proxy was renamed after the original Phase 2 trials. This follow-up changes the tests, measurement gate and documentation. It preserves the Rust data plane and its enforcement settings. The [local matrix](../bench/results/m0/matrix.json) identifies the source, lab binary and load harness by digest. The historical binaries and timing reports below describe earlier builds.
