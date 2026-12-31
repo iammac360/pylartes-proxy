@@ -19,6 +19,7 @@ bench/*
 !bench/lab.py
 !bench/check.py
 !bench/run.py
+!bench/evidence.py
 !bench/common.py
 !bench/counters.py
 !bench/metrics.py

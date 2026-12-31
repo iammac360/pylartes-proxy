@@ -1,11 +1,14 @@
 """Compare repeat-level changes only on a matched dedicated runner."""
 
 import argparse
-import json
 import math
 import random
 import statistics
 from pathlib import Path
+
+from evidence import PERCENTILES, loads, validate_cell, validate_report
+
+__all__ = ["compare", "interval", "series", "validate_cell"]
 
 
 def interval(deltas):
@@ -16,57 +19,12 @@ def interval(deltas):
     return medians[49], medians[1950]
 
 
-def validate_cell(case):
-    # Each worker runs the same number of requests as the serial paired phase.
-    counts = (
-        case["bytes"],
-        case["paired_samples"],
-        case["concurrency"],
-        case["completed"],
-    )
-    faults = [case.get(key) for key in ("errors", "denied", "shed", "lost")]
-    if (
-        any(type(v) is not int or v <= 0 for v in counts)
-        or case["completed"] != case["paired_samples"] * case["concurrency"]
-        or any(type(v) is not int or v != 0 for v in faults)
-    ):
-        raise ValueError("incomplete or rejected requests")
-    quantiles = [case["load_us"].get(p) for p in ("p50", "p95", "p99", "p99.9")]
-    if any(
-        type(v) not in (int, float) or not math.isfinite(v) or v <= 0
-        for v in [case["rps"], *quantiles]
-    ) or quantiles != sorted(quantiles):
-        raise ValueError("invalid throughput or latency distribution")
-    mode = case["mode"].removeprefix("tls_")
-    for stage, required in (("yara", ("yara", "both")), ("clam", ("av", "both"))):
-        expected = case["completed"] if mode in required else 0
-        scans = case.get(stage, {}).get("scans", 0)
-        if type(scans) is not int or scans != expected:
-            raise ValueError(f"unexpected {stage} scan count")
-    if mode == "cached" and (
-        type(case.get("hits")) is not int
-        or type(case.get("misses")) is not int
-        or case["hits"] != case["completed"]
-        or case["misses"] != 0
-    ):
-        raise ValueError("incomplete warm cache coverage")
-
-
 def series(report):
-    if report["environment"]["dedicated_runner"] is not True or len(report["runs"]) < 7:
-        raise ValueError("need a dedicated machine and at least seven paired runs")
+    validate_report(report, authoritative=True)
     rows = {}
     for run in report["runs"]:
-        seen = set()
         for case in run:
-            validate_cell(case)
             name = f"{case['mode']}{case['content']}@{case['concurrency']}"
-            if name in seen:
-                raise ValueError("duplicate case")
-            seen.add(name)
-            # A run can be internally complete but use fewer samples or bytes
-            # than its peers. Pair only observations of the same workload.
-            name += f" ({case['bytes']} B, {case['paired_samples']} pairs)"
             metrics = {
                 k: case[k]
                 for k in (
@@ -83,9 +41,9 @@ def series(report):
                 metrics["switches_req"] = case["switches_req"]
             if "policy" in case.get("stage_us", {}):
                 metrics["policy_mean_us"] = case["stage_us"]["policy"]["mean"]
-            for p, v in case["load_us"].items():
+            for p in PERCENTILES:
                 if p != "p99.9" or case["completed"] >= 100000:
-                    metrics[p] = v
+                    metrics[p] = case["load_us"][p]
             for stage in ("yara", "clam"):
                 if stage in case:
                     for k in ("queue_us_scan", "service_us_scan"):
@@ -104,17 +62,17 @@ def series(report):
 
 
 def compare(base, current):
-    if len(base["runs"]) != len(current["runs"]):
-        raise ValueError("unpaired repetitions")
+    a, b = series(base), series(current)
     for key in ("environment", "options", "tls", "clamd", "harness_sha256"):
         if base[key] != current[key]:
             raise ValueError(f"incomparable {key}")
-    a, b = series(base), series(current)
     if a.keys() != b.keys():
         raise ValueError("incomparable workloads or counters")
     regressions = []
     for (name, key), values in a.items():
         candidate = b[name, key]
+        if values == candidate:
+            continue
         if key == "allocations_req" and min(values) <= 0:
             # Sample calibration can give sub-allocation noise near zero.
             low, high = interval(
@@ -139,15 +97,23 @@ def compare(base, current):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="validate one matrix without authorizing a comparison",
+    )
     parser.add_argument("baseline", type=Path)
-    parser.add_argument("candidate", type=Path)
+    parser.add_argument("candidate", type=Path, nargs="?")
     opts = parser.parse_args()
+    if opts.check != (opts.candidate is None):
+        parser.error("use --check REPORT or BASELINE CANDIDATE")
     try:
-        failures = compare(
-            json.loads(opts.baseline.read_text()),
-            json.loads(opts.candidate.read_text()),
-        )
-    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
+        base = loads(opts.baseline.read_text())
+        if opts.check:
+            print("Validated matrix:", validate_report(base))
+            raise SystemExit(0)
+        failures = compare(base, loads(opts.candidate.read_text()))
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
         parser.error(str(e))
     if failures:
         raise SystemExit("\n".join(failures))

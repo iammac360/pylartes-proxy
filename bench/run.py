@@ -1,7 +1,9 @@
 """Paired local diagnostics. Run on Linux with the release loopback-lab binary."""
 
 import argparse
+import asyncio
 import concurrent.futures
+import contextlib
 import ctypes
 import json
 import signal
@@ -12,6 +14,7 @@ from pathlib import Path
 
 from common import digest, distribution, environment
 from counters import Cycles
+from evidence import VERSION, validate_report, workloads
 from lab import BIN, FILES, PDF, PNG, ROOT, Lab, wait_until
 
 CLOCK = time.perf_counter_ns
@@ -65,12 +68,98 @@ def request(client, path):
     start = CLOCK()
     code, data = client.request(path)
     elapsed = (CLOCK() - start) / 1000
+    if code in (408, 504):
+        raise TimeoutError(f"HTTP {code}")
     if code != 200 or data != FILES[path]:
         raise AssertionError((client.mode, code, len(data)))
     return elapsed
 
 
-def measure(lab, mode, path, n, concurrency):
+@contextlib.contextmanager
+def reporting(result):
+    """Keep partial evidence on stdout, with a nonzero exit on any failure."""
+    result.update(schema_version=VERSION, complete=False)
+    try:
+        yield
+        result["complete"] = "missing_telemetry" not in result
+        if "options" in result:
+            validate_report(result)
+        output = json.dumps(result, indent=2, allow_nan=False)
+    except BaseException as exc:
+        result["complete"] = False
+        result.setdefault("failure", {})["reason"] = type(exc).__name__
+        try:
+            partial = json.dumps(result, indent=2, allow_nan=False)
+        except (ValueError, TypeError):
+            partial = json.dumps(
+                {
+                    "schema_version": VERSION,
+                    "complete": False,
+                    "failure": {"reason": "invalid measurement"},
+                }
+            )
+        print(partial)
+        raise
+    print(output)
+
+
+def load_requests(client, path, n, counts, abort):
+    # Stop using a stream after any error. Unsent requests are not attempts.
+    values = []
+    for _ in range(n):
+        if abort.is_set():
+            break
+        counts["attempted"] += 1
+        try:
+            values.append(request(client, path))
+        except TimeoutError:
+            counts["request_timeouts"] += 1
+            raise
+        except (
+            asyncio.CancelledError,
+            concurrent.futures.CancelledError,
+            KeyboardInterrupt,
+        ):
+            counts["cancelled"] += 1
+            raise
+        except Exception:
+            counts["errors"] += 1
+            raise
+        else:
+            counts["completed"] += 1
+    return values
+
+
+def measure(lab, mode, path, n, concurrency, *, progress=None, diagnostic=False):
+    if progress is None:
+        progress = {}
+    progress.update(
+        mode=mode,
+        content=path,
+        concurrency=concurrency,
+        phase="setup",
+        connection_timeouts=0,
+        setup_request_timeouts=0,
+    )
+    setup_lock = threading.Lock()
+
+    def connect(direct=False):
+        try:
+            return lab.connect(mode, direct)
+        except (TimeoutError, ConnectionRefusedError) as exc:
+            if isinstance(exc, TimeoutError) or exc.args in ((408,), (504,)):
+                with setup_lock:
+                    progress["connection_timeouts"] += 1
+            raise
+
+    def setup_request(client):
+        try:
+            return request(client, path)
+        except TimeoutError:
+            with setup_lock:
+                progress["setup_request_timeouts"] += 1
+            raise
+
     bypass = []
     through = []
     paired = []
@@ -81,24 +170,24 @@ def measure(lab, mode, path, n, concurrency):
     with lab.proxy(lab.config([mode])):
         startup = lab.start_ms
         idle = proc_stats(lab.proc)
-        with lab.connect(mode, True) as direct, lab.connect(mode) as proxy:
-            request(direct, path)
-            cold = request(proxy, path)
+        with connect(True) as direct, connect() as proxy:
+            setup_request(direct)
+            cold = setup_request(proxy)
             cold_counts = sample(lab)["counts"]
             for _ in range(4):
-                request(direct, path)
-                request(proxy, path)
+                setup_request(direct)
+                setup_request(proxy)
             for i in range(n):
                 if i % 2:
-                    a, b = request(direct, path), request(proxy, path)
+                    a, b = setup_request(direct), setup_request(proxy)
                 else:
-                    b, a = request(proxy, path), request(direct, path)
+                    b, a = setup_request(proxy), setup_request(direct)
                 bypass.append(a)
                 through.append(b)
                 paired.append(b - a)
         if mode == "tunnel" or mode.startswith("tls"):
             for _ in range(10):
-                with lab.connect(mode, True) as direct, lab.connect(mode) as proxy:
+                with connect(True) as direct, connect() as proxy:
                     tcp.append(proxy.tcp_us)
                     setups.append(proxy.setup_us)
                     handshakes.append(proxy.tls_us)
@@ -106,47 +195,95 @@ def measure(lab, mode, path, n, concurrency):
 
         else:
             for _ in range(10):
-                with lab.connect(mode) as connection:
+                with connect() as connection:
                     tcp.append(connection.tcp_us)
 
         # Measure throughput separately so direct requests cannot inflate wall time.
         ready = threading.Barrier(concurrency + 1, timeout=30)
         release = threading.Event()
 
-        def worker():
+        fields = ("attempted", "completed", "errors", "request_timeouts", "cancelled")
+        observations = [dict.fromkeys(fields, 0) for _ in range(concurrency)]
+        abort = threading.Event()
+
+        failures = []
+
+        def worker(counts):
             try:
-                with lab.connect(mode) as c:
+                with connect() as c:
                     for _ in range(3):
-                        request(c, path)
+                        setup_request(c)
                     ready.wait()
                     if not release.wait(30):
-                        raise TimeoutError("worker barrier")
-                    values = [request(c, path) for _ in range(n)]
+                        raise RuntimeError("load start aborted")
+                    values = load_requests(c, path, n, counts, abort)
                     return CLOCK(), values
-            except BaseException:
+            except BaseException as exc:
+                with setup_lock:
+                    failures.append(exc)
+                abort.set()
                 ready.abort()
                 raise
 
-        with concurrent.futures.ThreadPoolExecutor(concurrency) as pool:
-            futures = [pool.submit(worker) for _ in range(concurrency)]
-            ready.wait()
-            counter = Cycles(lab.proc.pid)
-            calibration = sample(lab)
-            before = sample(lab)
-            switches0 = switches(lab.proc)
-            start = proc_stats(lab.proc)
-            daemon = proc_stats(lab.daemon)
-            cycles0 = counter.read()
-            t0 = CLOCK()
-            release.set()
-            rows = [f.result() for f in futures]
-            seconds = (max(t for t, _ in rows) - t0) / 1e9
-            cycles1 = counter.read()
-            counter.close()
-            end = proc_stats(lab.proc)
-            daemon_end = proc_stats(lab.daemon)
-            switches1 = switches(lab.proc)
-            after = sample(lab)
+        before = None
+        progress["phase"] = "load setup"
+        try:
+            with concurrent.futures.ThreadPoolExecutor(concurrency) as pool:
+                try:
+                    futures = [pool.submit(worker, obs) for obs in observations]
+                    try:
+                        ready.wait()
+                    except threading.BrokenBarrierError:
+                        # Record the initiating exception before notifying peers.
+                        if failures:
+                            raise failures[0] from None
+                        raise
+                    with contextlib.closing(Cycles(lab.proc.pid)) as counter:
+                        calibration = sample(lab)
+                        before = sample(lab)
+                        switches0 = switches(lab.proc)
+                        start = proc_stats(lab.proc)
+                        daemon = proc_stats(lab.daemon)
+                        cycles0 = counter.read()
+                        progress["phase"] = "load"
+                        t0 = CLOCK()
+                        release.set()
+                        rows = [
+                            f.result() for f in concurrent.futures.as_completed(futures)
+                        ]
+                        seconds = (max(t for t, _ in rows) - t0) / 1e9
+                        cycles1 = counter.read()
+                    end = proc_stats(lab.proc)
+                    daemon_end = proc_stats(lab.daemon)
+                    switches1 = switches(lab.proc)
+                finally:
+                    abort.set()
+                    ready.abort()
+                    release.set()
+        finally:
+            # The executor has joined all workers, including those still running
+            # when the first error propagated. No locks on the timed path.
+            totals = {k: sum(obs[k] for obs in observations) for k in fields}
+            progress.update(totals)
+            if before is not None:
+                after = sample(lab)
+                for key, metric in (
+                    ("scanner_timeouts", "scan_timeout"),
+                    ("expired", "expired"),
+                ):
+                    # Historical profiling controls can omit telemetry.
+                    if (
+                        diagnostic
+                        and metric not in before["counts"]
+                        and metric not in after["counts"]
+                    ):
+                        progress[key] = None
+                    else:
+                        progress[key] = (
+                            after["counts"][metric] - before["counts"][metric]
+                        )
+        if progress["scanner_timeouts"] or progress["expired"]:
+            raise RuntimeError("proxy timeout during load")
         latency = [v for _, row in rows for v in row]
         total = len(latency)
         size = len(FILES[path])
@@ -156,8 +293,11 @@ def measure(lab, mode, path, n, concurrency):
             "bytes": size,
             "concurrency": concurrency,
             "paired_samples": n,
-            "completed": total,
-            "errors": 0,
+            **totals,
+            "scanner_timeouts": progress["scanner_timeouts"],
+            "expired": progress["expired"],
+            "connection_timeouts": progress["connection_timeouts"],
+            "setup_request_timeouts": progress["setup_request_timeouts"],
             "tcp_setup_us": distribution(tcp),
             "cold_request_us": cold,
             "cold_service_us": {
@@ -331,41 +471,34 @@ def main():
         "harness_sha256": digest(
             [
                 ROOT / "bench" / name
-                for name in ["lab.py", "run.py", "common.py", "counters.py"]
+                for name in [
+                    "lab.py",
+                    "run.py",
+                    "common.py",
+                    "counters.py",
+                    "evidence.py",
+                ]
             ]
         ),
         "runs": [],
     }
-    modes = ["http", "tunnel", "tls", "yara", "cached", "tls_yara"]
-    if opt.clamd:
-        modes += ["av", "both", "tls_av", "tls_both"]
-    with Lab(opt.clamd) as lab:
+    with reporting(result), Lab(opt.clamd) as lab:
         lab.origin.record = lab.secure.record = False
         result["clamd"] = lab.av_version if opt.clamd else None
+        plan = list(workloads(vars(opt)))
         for i in range(opt.repeats):
             cases = []
-            for mode in modes if i % 2 == 0 else reversed(modes):
-                for path in ["/small", "/large"] + (
-                    ["/image.png"] if mode in ("yara", "av", "both") else []
-                ):
-                    cases.append(
-                        measure(
-                            lab,
-                            mode,
-                            path,
-                            opt.large_samples if path == "/large" else opt.samples,
-                            1,
-                        )
-                    )
-            cases.append(
-                measure(
-                    lab, "http", "/small", max(10, opt.samples // 5), opt.concurrency
-                )
-            )
             result["runs"].append(cases)
+            for mode, path, n, clients in plan if i % 2 == 0 else reversed(plan):
+                result["failure"] = {"run": i + 1}
+                cases.append(
+                    measure(lab, mode, path, n, clients, progress=result["failure"])
+                )
+                del result["failure"]
         if opt.clamd:
+            result["failure"] = {"phase": "saturation"}
             result["saturation"] = saturation(lab)
-    print(json.dumps(result, indent=2))
+            del result["failure"]
 
 
 if __name__ == "__main__":

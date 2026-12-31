@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import json
 import ssl
 import sys
 from pathlib import Path
@@ -11,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bench"))
 import lab
 from common import digest, environment
-from run import measure
+from run import measure, reporting
 
 
 def main():
@@ -60,24 +59,36 @@ def main():
         args.binary
     ):
         parser.error("identical executables cannot establish a comparison")
-    with lab.Lab(av) as server:
+    with reporting(result), lab.Lab(av) as server:
         server.origin.record = server.secure.record = False
         result["clamd"] = server.av_version if av else None
         for i in range(args.repeats):
             rows = {}
+            result["runs"].append(rows)
             for case in args.cases:
                 mode, kib, *clients = case.split(":")
                 path = {"1": "/small", "1024": "/large"}[kib]
                 n = args.small if kib == "1" else args.large
                 for binary in args.binary if i % 2 == 0 else reversed(args.binary):
                     lab.BIN = binary.resolve()
+                    result["failure"] = {"binary": binary.name, "run": i + 1}
                     rows.setdefault(binary.name, []).append(
                         measure(
-                            server, mode, path, n, int(clients[0]) if clients else 1
+                            server,
+                            mode,
+                            path,
+                            n,
+                            int(clients[0]) if clients else 1,
+                            progress=result["failure"],
+                            diagnostic=True,
                         )
                     )
-            result["runs"].append(rows)
-    print(json.dumps(result, separators=(",", ":")))
+                    if any(
+                        result["failure"][k] is None
+                        for k in ("scanner_timeouts", "expired")
+                    ):
+                        result["missing_telemetry"] = True
+                    del result["failure"]
 
 
 if __name__ == "__main__":
