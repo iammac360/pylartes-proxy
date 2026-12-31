@@ -1,6 +1,6 @@
 # cargo-deny configuration for Pylartes (engineering preview; MIT OR Apache-2.0)
 # Enforces vulnerability, license, crate ban, and source origin policies.
-# Run with: cargo deny check --all-features
+# Run with: cargo deny --all-features check
 # Fuzz workspace: cargo deny --manifest-path fuzz/Cargo.toml check
 
 [graph]
