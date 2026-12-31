@@ -8,6 +8,7 @@ import subprocess
 import sys
 import termios
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from lab import AV, BIN, FILES, PDF, YARA, Lab, wait_until
 
@@ -142,8 +143,34 @@ def check(real=False):
             )
             assert result.returncode != 0
         if real:
+            stall_readiness(lab)
             interrupt_instream(lab)
         print(f"PASS proxy integration ({lab.av_version})")
+
+
+def stall_readiness(lab):
+    """Pause only the owned daemon. A probe timeout must never release an upload."""
+    daemon = lab.daemon
+    state = Path(f"/proc/{daemon.pid}/status")
+    config = lab.config(["av", "av_unknown"], "clam=2\nscan_ms=750")
+    with lab.proxy(config), ThreadPoolExecutor(2) as pool:
+        for _ in range(2):
+            before = len(lab.origin.received)
+            try:
+                daemon.send_signal(signal.SIGSTOP)
+                wait_until(lambda: "State:\tT" in state.read_text(), seconds=2)
+                jobs = [
+                    pool.submit(expect, lab, mode, 504, data=PDF)
+                    for mode in ("av", "av_unknown")
+                ]
+                for job in jobs:
+                    job.result(3)
+                assert len(lab.origin.received) == before
+            finally:
+                daemon.send_signal(signal.SIGCONT)
+            expect(lab, "av", 200, data=PDF)
+            expect(lab, "av_unknown", 403, "/virus")
+            assert len(lab.origin.received) == before + 2
 
 
 def interrupt_instream(lab):

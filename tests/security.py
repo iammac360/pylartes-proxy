@@ -2,12 +2,14 @@
 
 import concurrent.futures
 import contextlib
+import queue
 import signal
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -252,6 +254,93 @@ class Security(unittest.TestCase):
             finally:
                 lab.fake.release.set()
             self.once("av")
+
+    def test_concurrent_scanner_deadlines_do_not_terminate_peer_work(self):
+        lab = self.lab
+        # Both independent fake INSTREAM handlers have consumed their uploads.
+        # Keep them alive past the proxy deadline, then check for late delivery.
+        arrived = threading.Barrier(3, timeout=3)
+        release = threading.Event()
+        handlers = queue.Queue()
+        observed = queue.Queue()
+
+        def observe(sock, _address):
+            # A partial HTTP head would never reach Origin.do_GET.
+            sock.settimeout(4)
+            observed.put(sock.recv(1))
+
+        def stall(_timeout):
+            handlers.put(threading.current_thread())
+            arrived.wait()
+            release.wait(5)
+
+        with (
+            self.proxy("av", "av_unknown", limits="clam=2\nscan_ms=750"),
+            concurrent.futures.ThreadPoolExecutor(2) as pool,
+        ):
+            for _ in range(2):
+                with (
+                    patch.object(lab.fake.release, "wait", stall),
+                    patch.object(lab.origin, "finish_request", observe),
+                ):
+                    release.clear()
+                    try:
+                        jobs = [
+                            pool.submit(self.once, mode, code=504, data=PDF)
+                            for mode in ("av", "av_unknown")
+                        ]
+                        arrived.wait()
+                        for job in jobs:
+                            job.result(3)
+                        peers = [handlers.get(timeout=1) for _ in jobs]
+                        self.assertTrue(all(t.is_alive() for t in peers))
+                        self.assertEqual(sample(lab)["gauges"]["buffered_bytes"], 0)
+                    finally:
+                        release.set()
+                    for thread in peers:
+                        thread.join(2)
+                        self.assertFalse(thread.is_alive())
+                        self.assertEqual(observed.get(timeout=2), b"")
+                self.once("av", data=PDF)
+                self.once("av_unknown", "/virus", 403)
+            self.assertEqual(sample(lab)["counts"]["scan_timeout"], 4)
+
+    def test_shared_scanner_pressure_across_tenants(self):
+        lab = self.lab
+        with (
+            self.proxy(
+                "av", "av_unknown", "http", limits="clam=1\nwaiters=1\nqueue_ms=20"
+            ),
+            concurrent.futures.ThreadPoolExecutor(1) as pool,
+        ):
+            for busy, other in (("av", "av_unknown"), ("av_unknown", "av")):
+                before = len(lab.origin.received)
+                lab.fake.entered.clear()
+                lab.fake.release.clear()
+                try:
+                    job = pool.submit(self.once, busy, data=PDF)
+                    self.assertTrue(lab.fake.entered.wait(2))
+                    for _ in range(5):
+                        self.once(other, code=503, data=PDF)
+                    self.assertEqual(len(lab.origin.received), before)
+                    self.once("http")
+                finally:
+                    lab.fake.release.set()
+                job.result(3)
+                self.once(other, data=PDF)
+            self.assertEqual(sample(lab)["counts"]["clam_failed"], 10)
+
+    def test_shared_byte_pressure_across_tenants(self):
+        lab = self.lab
+        before = len(lab.origin.received)
+        with self.proxy("yara", "av", limits="buffered_bytes=2097152"):
+            with lab.connect("yara") as slow:
+                slow.sock.sendall(self.raw("yara", "POST", 2097152) + PDF)
+                wait_until(lambda: sample(lab)["gauges"]["buffered_bytes"] == 2097152)
+                self.once("av", code=503, data=PDF)
+            wait_until(lambda: sample(lab)["gauges"]["buffered_bytes"] == 0)
+            self.assertEqual(len(lab.origin.received), before)
+            self.once("av", data=PDF)
 
     def test_scanner_eof_timeout_and_metrics(self):
         lab = self.lab
