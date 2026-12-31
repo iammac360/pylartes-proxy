@@ -45,7 +45,7 @@ Non-destructive release-engineering workstream running in parallel without block
 - **Objective:** Establish public open-source governance, rebranding, supply-chain security, hardened CI/CD, container validation, and auditable release provenance prior to `0.1.0`.
 - **Dependencies:** Existing Rust workspace (`Cargo.lock`, `fuzz/Cargo.lock`), `Dockerfile`, and GitHub repository controls.
 - **Implementation tasks:**
-  - Rebranding (`Pylartes Proxy` / `pylartes` crate & binary / `iammac360/pylartes-proxy`) and Greek Key Shield branding ([docs/rebranding-plan.md](rebranding-plan.md)) — *local + GitHub repo + logo complete; local folder move optional*.
+  - Rebranding (`Pylartes Proxy` / `pylartes` crate & binary / `iammac360/pylartes-proxy`) and Greek Key Shield branding ([docs/rebranding-plan.md](rebranding-plan.md)) — *local + GitHub repo + logo complete; local folder renamed*.
   - Dual `MIT OR Apache-2.0` licensing (`LICENSE-MIT`, `LICENSE-APACHE`, SPDX metadata, dependency compatibility verified).
   - Pre-publication secret scanning (Gitleaks passed on `main` and PRs) & Git history hygiene (no `refs/t3/*` pushed).
   - Hardened GitHub Actions workflows (`check.yml`, `security.yml`, `container.yml`, `performance.yml`, `release.yml`), `deny.toml`, `.github/dependabot.yml`, `rust-toolchain.toml`, SBOMs, and GitHub OIDC SLSA attestations ([docs/supply-chain-security.md](supply-chain-security.md), [docs/build-hardening.md](build-hardening.md), [docs/dependency-policy.md](dependency-policy.md)).
