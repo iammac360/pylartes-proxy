@@ -206,6 +206,14 @@ def stop(process):
 class Lab(contextlib.ExitStack):
     def __init__(self, real_av=False):
         super().__init__()
+        # A failed constructor never reaches the caller's with-statement.
+        try:
+            self._start(real_av)
+        except BaseException:
+            self.close()
+            raise
+
+    def _start(self, real_av):
         self.tmp = tmp = Path(self.enter_context(tempfile.TemporaryDirectory()))
         credentials(tmp)
         self.tokens = {
@@ -258,11 +266,23 @@ class Lab(contextlib.ExitStack):
 
     def server(self, instance):
         self.enter_context(instance)
-        threading.Thread(
+        thread = threading.Thread(
             target=instance.serve_forever, args=(0.05,), daemon=True
-        ).start()
-        self.callback(instance.shutdown)
+        )
+
+        def shutdown():
+            # shutdown() waits forever if serve_forever never started.
+            if thread.is_alive():
+                instance.shutdown()
+                thread.join()
+
+        self.callback(shutdown)
+        thread.start()
         return instance
+
+    def _stop_daemon(self):
+        if self.daemon is not None:
+            stop(self.daemon)
 
     def start_clamd(self):
         db = self.tmp / "db"
@@ -273,7 +293,7 @@ class Lab(contextlib.ExitStack):
         conf = self.tmp / "clamd.conf"
         # Older distribution packages predate the explicit CVD certificate directory.
         version = subprocess.check_output(
-            ["clamd", "--version", "-c", "/dev/null"], text=True
+            ["clamd", "--version", "-c", "/dev/null"], text=True, timeout=5
         )
         major, minor = map(int, re.search(r"ClamAV (\d+)\.(\d+)", version).groups())
         cvd = f"CVDCertsDirectory {db}\n" if (major, minor) >= (1, 5) else ""
@@ -291,8 +311,8 @@ MaxThreads 4
 LogTime yes
 """)
         log = self.enter_context((self.tmp / "av.log").open("wb"))
+        self.callback(self._stop_daemon)
         self.daemon = subprocess.Popen(["clamd", "-c", conf], stdout=log, stderr=log)
-        self.callback(stop, self.daemon)
 
         def ready():
             if self.daemon.poll() is not None:
@@ -304,7 +324,16 @@ LogTime yes
                 except OSError:
                     return False
                 sock.sendall(b"zVERSION\0")
-                return sock.recv(1024).rstrip(b"\0").decode()
+                with sock.makefile("rb") as reply:
+                    frame = reply.read(1025)
+                if (
+                    len(frame) > 1024
+                    or not frame.startswith(b"ClamAV ")
+                    or not frame.endswith(b"\0")
+                    or b"\0" in frame[:-1]
+                ):
+                    raise RuntimeError("invalid clamd VERSION reply")
+                return frame[:-1].decode("ascii")
 
         self.av_version = wait_until(ready)
 
