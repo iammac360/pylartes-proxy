@@ -1,5 +1,18 @@
 # Phase 2 security audit
 
+## M0 exit findings
+
+Independent read-only review of the validation diff, implementation, deployment settings and raw evidence found no Critical regression. Severity describes impact on the proposed enterprise deployment. An unverified control is an evidence gap. [Full evidence and dependencies](m0-exit.md).
+
+| Severity | Observation and scope | Disposition |
+|---|---|---|
+| High | [Pipeline::yara](../src/scan.rs#L289) and [inspect](../src/scan.rs#L332) have no independent termination boundary. Two simulated daemon handlers remained active after proxy byte reservations were released and empty 504s returned. No YARA hang or production daemon overrun was induced. | [ADR 013](adr/013-bounded-scanner-workers.md) proposed. Blocking jobs retain permits, but CPU and memory remain shared. |
+| High | [Pool::enter](../src/scan.rs#L167) and [transfer](../src/scan.rs#L429) allow a single tenant to exhaust the global scanner or byte budget. Both roles reproduced queue denials with one slot. A stalled upload held all 2 MiB and excluded a second tenant. [Connection](../src/main.rs#L129) and [request](../src/proxy.rs#L107) admission precede identity binding. | Availability risk. No unauthorized payload release or cross-tenant verdict reuse observed. Require [ADR 014](adr/014-tenant-capacity.md) or independent capacity domains. |
+| High | [Runtime probe](../tests/container.sh#L17) lacks live Docker evidence. A denied destination cannot establish allowed DNS, TLS trust, mounted-secret rotation or scanner health. | Block deployment sign-off. Follow the [runtime runbook](m0-exit.md#container-runbook). |
+| Medium | The first concurrent deadline test observed only complete origin requests. The initial capture wrapper could benchmark a stale artifact under an alternate Cargo target directory. | Addressed by a raw socket EOF check after handler joins and by matching Cargo's executable record to the harness path. |
+| Medium | [Server::gauges](../src/proxy.rs#L54) exposes active connections but no scanner queue depth. Matrix reports do not preserve live connection observations. | Collect separate time series and qualify instrumentation overhead before capacity sign-off. Queue latency alone cannot establish occupancy. |
+| Medium | [Dedicated CI](../.github/workflows/performance.yml#L59) compares a short ref name. [Release signing](../.github/workflows/release.yml#L84) depends on local validation without an explicit exact-SHA hosted security and container dependency. | Main-only environment policies are an additional control. Require a full branch ref and verify green exact-SHA jobs before signing. No signing or settings changes made. |
+
 ## Inventory before edits · 2026-12-30
 
 This review started from an uncommitted tree with no Git base. The [original run](../bench/results/phase2/original.json) records the source and manifest digest. We preserved the original executable locally for controlled reruns. This is an engineering review of the supplied code and local fixtures, without a production deployment.

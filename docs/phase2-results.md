@@ -1,5 +1,7 @@
 # Phase 2 results
 
+The [M0 exit register](m0-exit.md) records the subsequent 18-test security run, repeated real daemon stalls and recovery, two-tenant pressure, hosted protection checks and the remaining acceptance criteria. Earlier counts below describe their respective runs.
+
 **Pylartes remains an engineering preview. M0 is open.** The local checks below cover the current branch. Container, isolation and dedicated performance gates still prevent release sign-off.
 
 ## M0 evidence remediation
