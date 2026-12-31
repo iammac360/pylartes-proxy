@@ -1,5 +1,24 @@
 # Local benchmark evidence
 
+## Capture package
+
+Run [capture.sh](capture.sh) from the repository root on Linux with the real clamd fixture prerequisites. Use a new directory outside source control. The script records host information and hashes, checks Cargo's executable path, runs latency and allocation profiles, validates both reports and writes checksums on success. A partial file or absent manifest cannot qualify. Smoke mode clears the dedicated flag.
+
+```sh
+mkdir -p bench/runs
+sh bench/capture.sh smoke bench/runs/local-smoke
+(cd bench/runs/local-smoke && sha256sum -c SHA256SUMS)
+cargo build --locked --release --target-dir target --no-default-features
+```
+
+Dedicated mode requires a clean checkout and an independently reviewed host. The operator must record qualification in a private JSON object with `exclusive` true, `commit` equal to the full checkout SHA, `kernel` equal to the kernel release and `affinity` the sorted integer CPU list. Supply nonempty string fields `review_ref`, `frequency_policy`, `memory`, `topology`, `background_load`, `cpu_isolation`, `build_flags`, `scanner` and `telemetry`. Record CPU frequency behaviour, reservations, network placement, TLS and scanner versions, signatures, limits and the telemetry collection procedure. Do not include credentials. File checks cannot establish exclusivity or authenticate an operator's approval.
+
+Only after independent host qualification, set `PYLARTES_DEDICATED=1` and `QUALIFICATION_FILE` to the reviewed file. Run `sh bench/capture.sh dedicated NEW_DIRECTORY`. Verify the manifest. Compare latency and allocation reports separately against their matching read-only reviewed matrices with `python3 bench/gate.py BASE CANDIDATE`. No command here installs or promotes a baseline. Restore the production profile after lab use.
+
+The default dedicated capture mirrors the manual workflow with seven alternating repetitions, 32 clients in the additional HTTP cell, 10,000 small and 500 large pairs for latency, and 1,000 and 100 for allocations. Each path uses one cold pair and four additional warmup pairs. Each load worker warms three requests before release. The private loopback origin uses 1 KiB and 1 MiB synthetic bodies, verified TLS and the fixture rule and signature set. Preserve the raw matrix files and record all failed attempts separately.
+
+This package covers closed-loop regression evidence. For exit, separately run at least 100,000 pairs per gated tail cell in each of seven runs, [scheduled and scanner controls](../benches/README.md#m0-follow-up-controls), an independent open-loop load source, production-like signatures and resource telemetry. Record paired added latency and 95% intervals separately from end-to-end load latency. The existing comparator uses load quantiles. It cannot establish the added-latency budgets. Record actual connections and scanner occupancy over time. The current matrix lacks queue depth and per-request traces. Follow the [exit register](../docs/m0-exit.md) before sign-off.
+
 These are engineering diagnostics from a shared WSL2 host. They cannot establish a production SLO, a stable p99.9 or a lead over another proxy. See the [measurement contract](../docs/performance.md) and [Blood comparison](../experiments/blood/README.md).
 
 ## Matrix evidence v2
@@ -47,12 +66,12 @@ For 1 KiB HTTP, process startup to readiness was 3.54 ms. The client TLS handsha
 Use the repository root, a Linux x86-64 machine, Rust 1.100.1, Python 3.11+, OpenSSL and clamd 1.5.5 on PATH. Run as an ordinary non-root user. Keep clocks, hardware, power settings and other load fixed when comparing builds. Launch no other benchmarks during the measurements.
 
 ```sh
-cargo build --locked --release --features loopback-lab
+cargo build --locked --release --target-dir target --features loopback-lab
 python3 bench/check.py --clamd
 python3 bench/run.py --clamd --samples 1000 --large-samples 60 --repeats 3 > /tmp/proxy.json
-cargo build --locked --release --features loopback-lab,alloc-stats
+cargo build --locked --release --target-dir target --features loopback-lab,alloc-stats
 python3 bench/run.py --clamd --samples 500 --large-samples 40 > /tmp/allocations.json
-cargo build --locked --release --no-default-features
+cargo build --locked --release --target-dir target --no-default-features
 ```
 
 Omit `--clamd` to skip AV timings and saturation. The stand-in is never used for AV performance. The harness starts private loopback origins with TCP_NODELAY, fresh short-lived EC certificates, separate origin and inspection roots, and optional clamd over a temporary Unix socket. The proxy uses Tokio 1.55.1, rustls 0.23.49 with AWS-LC, HTTP/1.1, a 2 MiB body limit and the remaining [default limits](../config.example.toml). TLS verification stays on. Lab DNS maps only origin.test to IPv4 loopback. Every measurement uses a fresh proxy process and a single-tenant policy. The lab fixture config, literal rule, signature database and TLS generator are in [lab.py](lab.py). The [runner](run.py) records digests including the file names and content of the source, harness and binary.
