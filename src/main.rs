@@ -162,6 +162,7 @@ async fn run() -> anyhow::Result<()> {
                 server.metrics.event(format!("sample {}",serde_json::json!({
                     "counts": &*server.metrics.counts, "allocations":alloc,
                     "bounds_us": metrics::BOUNDS_US,
+                    "isolation": active.load().isolation,
                     "gauges": server.gauges(tasks.len()),
                     "global": server.ceiling(),
                     "tenants": active.load().tenants.iter().map(|t| t.quota.json(&t.name)).collect::<Vec<_>>(),

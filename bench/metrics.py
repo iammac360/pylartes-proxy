@@ -73,6 +73,11 @@ def admission(sample):
 
 
 def export(sample):
+    mode = sample.get("isolation")
+    if mode in ("required", "preview", "custodied"):
+        yield "# TYPE pylartes_isolation_info gauge"
+        yield f'pylartes_isolation_info{{mode="{mode}"}} 1'
+
     for key, value in sample["gauges"].items():
         yield f"# TYPE pylartes_{key} gauge"
         yield f"pylartes_{key} {value}"

@@ -43,13 +43,13 @@ def shutdown(*_):
     stopping = True
 
 
-def audit(state, event):
+def audit(state, event, **details):
     # One atomic nonblocking pipe write. Never allow the collector to
     # interrupt termination or persistence, even in the error path.
     global audit_failed
     record = {
         "event": event,
-        "tenant": state["tenant"],
+        **details,
         "generation": state["generation"],
         "engine": state["engine"],
         "serial": state["serial"],
@@ -306,11 +306,35 @@ class Job:
             time.sleep(0.005)
         os.close(self.events)
 
-    def commit(self):
+    def commit(self, *, sole_owner=False):
         self.drain()
+        if sole_owner:
+            # The service owns only this job. Include non-SIGCHLD children
+            # (__WALL) and never certify a job with an unaccounted live child.
+            try:
+                while True:
+                    pid, _ = os.waitpid(-1, os.WNOHANG | 0x40000000)
+                    require(pid > 0, "unexpected live child")
+                    audit(self.state, "ALERT_unexpected_child")
+            except ChildProcessError:
+                pass
         store(self.root, self.state | {"occupied": False})
         self.state["occupied"] = False
-        audit(self.state, "reaped" if self.children else "never_started")
+        details = {
+            "children": len(self.children),
+            "killed": sum(p.returncode == -signal.SIGKILL for p in self.children),
+            "overdue": time.monotonic_ns() >= self.state.get("deadline", 2**64),
+        }
+        if self.events is not None:
+            try:
+                for name, key in (("memory", "oom_kill"), ("pids", "max")):
+                    raw = (self.group / (name + ".events")).read_text()
+                    details[name + "_" + key] = int(
+                        dict(line.split() for line in raw.splitlines())[key]
+                    )
+            except (OSError, KeyError, ValueError):
+                audit(self.state, "ALERT_missing_limits")
+        audit(self.state, "reaped" if self.children else "never_started", **details)
         try:
             if self.events is not None:
                 self.group.rmdir()
@@ -399,16 +423,19 @@ def serve(root, state, proxy):
                         and not select.select([peer], [], [], 0)[0],
                         "unauthorized peer",
                     )
-                    require(recv(s, 32) == owner, "wrong owner")
+                    if recv(s, 32) != owner:
+                        audit(state, "owner_mismatch")
+                        continue
                     if op == b"Q":
                         ticket = recv(s, 24)
                         require(
                             ticket[:16] == serial
                             and 0
                             < int.from_bytes(ticket[16:], "big")
-                            <= state["epoch"],
+                            == state["epoch"],
                             "wrong epoch",
                         )
+                        audit(state, "confirmed")
                         s.sendall(b"F" + ticket)
                         continue
                     require(op == b"A", "bad operation")
@@ -444,7 +471,7 @@ def serve(root, state, proxy):
                 except (OSError, ValueError, subprocess.SubprocessError):
                     audit(state, "cancelled")
                 finally:
-                    job.commit()
+                    job.commit(sole_owner=True)
                 if finished and not stopping:
                     with contextlib.suppress(OSError):
                         s.sendall(b"D" + ticket)
@@ -528,7 +555,12 @@ def main():
         audit(state, "ALERT_quarantine" if state["occupied"] else "ALERT_unavailable")
         sys.exit(1)
     if args.action == "recover":
-        recover(root, state, args.witness)
+        report(state, "recovery_attempt")
+        try:
+            recover(root, state, args.witness)
+        except Exception:
+            audit(state, "ALERT_recovery_failed")
+            raise
     else:
         try:
             serve(root, state, args.proxy)

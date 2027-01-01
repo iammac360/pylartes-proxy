@@ -56,7 +56,12 @@ class Shard:
         self.engine = "clam" if av else "yara"
         root = self.root = lab.tmp / (name + self.engine)
         self.command = [sys.executable, "-I", OWNER, root]
-        subprocess.run([*self.command, "init", name, self.engine, "one"], check=True)
+        provision = subprocess.run(
+            [*self.command, "init", name, self.engine, "one"],
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        assert json.loads(provision.stdout)["event"] == "provisioned"
         shutil.copy(BIN, root / "pylartes")
         (root / "pylartes").chmod(0o500)
         self.slot = Slot(lab, name, av=av, deadline=3000)
@@ -249,6 +254,7 @@ class Custody(unittest.TestCase):
                         )
                     )
                     self.assertEqual(gauges[shard.engine + "_quarantined"], 1)
+                    self.assertEqual(gauges[shard.engine + "_overdue"], 1)
                     self.assertEqual(gauges[shard.engine + "_occupied"], 1)
                     self.assertEqual(request(), (503, b""))
                     self.assertEqual(len(lab.origin.received), before)

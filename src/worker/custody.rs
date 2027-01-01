@@ -129,9 +129,14 @@ impl Drop for Guard {
             return;
         };
 
+        let metrics = slot.counts.slot(slot.av).0;
+        metrics.overdue.fetch_add(1, Relaxed);
+        metrics.held.fetch_add(1, Relaxed);
+        let overdue = Overdue(slot.counts.clone(), slot.av, Instant::now());
         // The durable owner also enforces this charge across runtime shutdown.
         tokio::spawn(async move {
             let _held = permit;
+            let _overdue = overdue;
             let metrics = slot.counts.slot(slot.av).0;
             // Normal cancellation keeps both permits while cleanup runs.
             if let Ok(Ok(())) = timeout(Duration::from_millis(250), slot.confirmed(&epoch)).await {

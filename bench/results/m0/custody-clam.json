@@ -1,0 +1,281 @@
+{
+  "database": {
+    "bytecode.cvd": {
+      "bytes": 281702,
+      "version": 339,
+      "signatures": 80,
+      "sha256": "6d4aa01f219e988060fc419f495d07f27e0cdf1a2cccc065971da922c76f7ffb"
+    },
+    "daily.cvd": {
+      "bytes": 23444636,
+      "version": 28228,
+      "signatures": 355831,
+      "sha256": "4fd749f5e2348c0f4f2141b4b44375a164f5b14a51bacde4bb19fa27b2a96103"
+    },
+    "main.cvd": {
+      "bytes": 89072577,
+      "version": 63,
+      "signatures": 3287027,
+      "sha256": "0b2182d229f46981ec8f535382222f7c9dfdd656b250ad47988b910a8d302365"
+    }
+  },
+  "runs": [
+    {
+      "limit_mib": 256,
+      "ready": true,
+      "timeout": false,
+      "peak_rss_kib": 22656,
+      "startup_ms": 222.66,
+      "version": "ClamAV 1.5.5",
+      "steady_rss_kib": 22656,
+      "clean": 80,
+      "blocked": 20,
+      "scan_ms": [
+        0.63,
+        1.327,
+        3.599
+      ],
+      "scans_sec": 1190.5,
+      "scan_cpu_pct": 62.9,
+      "elapsed_ms": 307.31,
+      "graceful_exit": true,
+      "drain_ms": 0.81,
+      "exit_code": 0,
+      "peak_bytes": 12120064,
+      "memory": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "pids": {
+        "max": 0
+      },
+      "cpu_usec": 181914,
+      "remaining": 0,
+      "profile": "fixture"
+    },
+    {
+      "limit_mib": 256,
+      "ready": true,
+      "timeout": false,
+      "peak_rss_kib": 22784,
+      "startup_ms": 197.58,
+      "version": "ClamAV 1.5.5",
+      "steady_rss_kib": 22784,
+      "clean": 80,
+      "blocked": 20,
+      "scan_ms": [
+        0.649,
+        1.259,
+        2.856
+      ],
+      "scans_sec": 1236.4,
+      "scan_cpu_pct": 63.9,
+      "elapsed_ms": 279.14,
+      "drain_ms": 6.34,
+      "exit_code": -9,
+      "peak_bytes": 11583488,
+      "memory": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "pids": {
+        "max": 0
+      },
+      "cpu_usec": 206818,
+      "remaining": 0,
+      "recovery_ms": 571.96,
+      "profile": "fixture"
+    },
+    {
+      "limit_mib": 1024,
+      "ready": true,
+      "timeout": false,
+      "peak_rss_kib": 674148,
+      "startup_ms": 11754.54,
+      "version": "ClamAV 1.5.5/28228/Fri Jan  1 06:25:12 2027",
+      "steady_rss_kib": 674148,
+      "clean": 80,
+      "blocked": 20,
+      "scan_ms": [
+        0.763,
+        2.205,
+        6.654
+      ],
+      "scans_sec": 802.5,
+      "scan_cpu_pct": 60.1,
+      "elapsed_ms": 11879.71,
+      "graceful_exit": true,
+      "drain_ms": 1.23,
+      "exit_code": 0,
+      "peak_bytes": 679137280,
+      "memory": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "pids": {
+        "max": 0
+      },
+      "cpu_usec": 11180937,
+      "remaining": 0,
+      "profile": "daily"
+    },
+    {
+      "limit_mib": 256,
+      "ready": false,
+      "timeout": false,
+      "peak_rss_kib": 273904,
+      "elapsed_ms": 2577.46,
+      "drain_ms": 0.41,
+      "exit_code": -9,
+      "peak_bytes": 268435456,
+      "memory": {
+        "low": 0,
+        "high": 0,
+        "max": 35,
+        "oom": 1,
+        "oom_kill": 2,
+        "oom_group_kill": 1
+      },
+      "pids": {
+        "max": 0
+      },
+      "cpu_usec": 2364320,
+      "remaining": 0,
+      "profile": "full"
+    },
+    {
+      "limit_mib": 1024,
+      "ready": true,
+      "timeout": false,
+      "peak_rss_kib": 995352,
+      "startup_ms": 16035.37,
+      "version": "ClamAV 1.5.5/28228/Fri Jan  1 06:25:12 2027",
+      "steady_rss_kib": 995352,
+      "clean": 80,
+      "blocked": 20,
+      "scan_ms": [
+        0.589,
+        1.139,
+        3.604
+      ],
+      "scans_sec": 1170.0,
+      "scan_cpu_pct": 81.3,
+      "elapsed_ms": 16121.34,
+      "drain_ms": 177.58,
+      "exit_code": -9,
+      "peak_bytes": 1009795072,
+      "memory": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "pids": {
+        "max": 0
+      },
+      "cpu_usec": 15371015,
+      "remaining": 0,
+      "profile": "full"
+    },
+    {
+      "limit_mib": 1024,
+      "ready": true,
+      "timeout": false,
+      "peak_rss_kib": 995892,
+      "startup_ms": 10948.86,
+      "version": "ClamAV 1.5.5/28228/Fri Jan  1 06:25:12 2027",
+      "steady_rss_kib": 995892,
+      "clean": 80,
+      "blocked": 20,
+      "scan_ms": [
+        0.565,
+        0.999,
+        3.591
+      ],
+      "scans_sec": 1251.1,
+      "scan_cpu_pct": 80.3,
+      "elapsed_ms": 11029.29,
+      "graceful_exit": true,
+      "drain_ms": 33.17,
+      "exit_code": 0,
+      "peak_bytes": 1009242112,
+      "memory": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "pids": {
+        "max": 0
+      },
+      "cpu_usec": 11803107,
+      "remaining": 0,
+      "recovery_ms": 11338.65,
+      "profile": "full"
+    }
+  ],
+  "pairs": [
+    {
+      "profile": "full",
+      "status": [
+        503,
+        503
+      ],
+      "audit": [
+        {
+          "memory_oom_kill": 3,
+          "pids_max": 0,
+          "killed": 2,
+          "overdue": 0
+        },
+        {
+          "memory_oom_kill": 3,
+          "pids_max": 0,
+          "killed": 2,
+          "overdue": 0
+        }
+      ],
+      "origin_requests": 0,
+      "elapsed_ms": 2329.01
+    },
+    {
+      "profile": "fixture",
+      "status": [
+        200,
+        200
+      ],
+      "audit": [
+        {
+          "memory_oom_kill": 0,
+          "pids_max": 0,
+          "killed": 4,
+          "overdue": 0
+        },
+        {
+          "memory_oom_kill": 0,
+          "pids_max": 0,
+          "killed": 4,
+          "overdue": 0
+        }
+      ],
+      "origin_requests": 2,
+      "elapsed_ms": 386.41
+    }
+  ]
+}

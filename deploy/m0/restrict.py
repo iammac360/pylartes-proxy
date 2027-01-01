@@ -26,6 +26,11 @@ def restrict():
     # libseccomp rejects a foreign ABI by default. Deny direct signaling,
     # asynchronous I/O notification setup, and access to other processes.
     for name in [
+        "fork",
+        "vfork",
+        "keyctl",
+        "add_key",
+        "request_key",
         "setpriority",
         "ioprio_set",
         "kill",
@@ -48,6 +53,22 @@ def restrict():
         nr = lib.seccomp_syscall_resolve_name(name.encode("ascii"))
         if nr < 0 or lib.seccomp_rule_add(ctx, 0x50000 | errno.EPERM, nr, 0):
             raise RuntimeError("missing seccomp rule")
+    # x86-64 clone takes flags in argument zero. Permit threads only.
+    # clone3 hides flags behind a pointer, so request libc's clone fallback.
+    clone = lib.seccomp_syscall_resolve_name(b"clone")
+    clone3 = lib.seccomp_syscall_resolve_name(b"clone3")
+    if (
+        clone < 0
+        or clone3 < 0
+        or lib.seccomp_rule_add(ctx, 0x50000 | errno.ENOSYS, clone3, 0)
+    ):
+        raise RuntimeError("missing clone3 fallback")
+    for mask, value in ((0x8000, 0x8000), (0x10000, 0)):  # CLONE_PARENT, !CLONE_THREAD
+        match = Comparison(0, 7, mask, value)
+        if lib.seccomp_rule_add_array(
+            ctx, 0x50000 | errno.EPERM, clone, 1, ctypes.byref(match)
+        ):
+            raise RuntimeError("missing process creation filter")
     # These interfaces accept 0 for the caller. No other target is needed.
     for name in (
         b"prlimit64",

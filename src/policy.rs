@@ -94,7 +94,7 @@ pub struct Clam {
 
 /// Required admits only supervised scanner slots. Preview additionally accepts an
 /// operator's shared clamd, whose work the proxy can neither bound nor terminate.
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, Deserialize, serde::Serialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Isolation {
     #[default]
