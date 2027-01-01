@@ -8,11 +8,11 @@ Status applies to the exact scope named. A passing fault test can demonstrate an
 
 | Gate | Status | Evidence | Remaining acceptance test and dependency |
 |---|---|---|---|
-| Local build and regression | Passed | Both formats, Clippy, Rust tests in default, all-feature and production builds, 18 security, 15 slot and 12 tenant tests, 15 egress checks on the production build | Maintainer must reproduce on the candidate SHA. Counts overlap between builds. |
+| Local build and regression | Passed | Both formats, Clippy, Rust tests in default, all-feature and production builds, 18 security, 16 slot and 20 tenant tests, 15 egress checks on the production build | Maintainer must reproduce on the candidate SHA. Counts overlap between builds. |
 | Protocol coverage | Partial | h11 differential, negative transitions, 200,000 framing fuzz executions | Protocol owner to review conformance of all supported transitions and unsupported grammar. No claim of full HTTP/1.1 coverage. |
 | Mandatory inspection failure handling | Partial | Concurrent withheld verdicts, readiness stalls, unavailable daemon, interrupted upload, reload and recovery deny before release | Worker death, stalls, stale replies, PID and memory exhaustion now deny on the slot design. Production signatures and the deployed unit remain untested. |
-| Hard scanner termination | Partial | Implemented per [ADR 013](adr/013-bounded-scanner-workers.md). A stuck child is killed and reaped at its deadline before the proxy frees the permit. 100 kill and recovery cycles per engine, cgroup ceilings and the live systemd unit passed in [hosted runs](#hosted-run-on-cf131fa). Kills, crashes and overdue slots are [counted](scanner-slots.md#telemetry) | Platform owner to repeat `tests/slot_unit.py` on the target operating system with the production database and final limits. Security owner to sign off. |
-| Tenant fairness | Partial | Implemented as non-borrowing reservations per [ADR 014](adr/014-tenant-capacity.md). The other tenant kept its full reservation in every pressure test and in six soaks of 10 to 30 minutes, three with ClamAV | Repeat with a slow resolver on [dedicated hosts](dedicated-validation.md). Decide on [ADR 015](adr/015-pre-authentication-backpressure.md) and bound anonymous clients at ingress. Capacity owner to size reservations and sign off. |
+| Hard scanner termination | Partial | Implemented per [ADR 013](adr/013-bounded-scanner-workers.md). A stuck child is killed and reaped at its deadline before the proxy frees the permit. 100 kill and recovery cycles per engine, cgroup ceilings and the live systemd unit passed in [hosted runs](#hosted-run-on-cf131fa). Kills, crashes and overdue slots are [counted](scanner-slots.md#telemetry). An [external review](#pre-authentication-queue-and-external-review--2027-01-01) found and closed a gap when a supervisor is stopped during a scan. After an outright kill of the supervisor the end of its child stays unconfirmed | Security owner to accept or close that residual. Platform owner to repeat `tests/slot_unit.py` on the target operating system with the production database and final limits. Security owner to sign off. |
+| Tenant fairness | Partial | Implemented as non-borrowing reservations per [ADR 014](adr/014-tenant-capacity.md). The other tenant kept its full reservation in every pressure test and in six soaks of 10 to 30 minutes, three with ClamAV | Repeat with a slow resolver on [dedicated hosts](dedicated-validation.md). Choose production values for the [queue before authentication](adr/015-pre-authentication-backpressure.md) and bound anonymous clients at ingress. Capacity owner to size reservations and sign off. |
 | Resource stability | Partial | Six asymmetric soaks with rotation, stalls and cancellation held every cap and returned to idle. The longest ran 30 minutes with ClamAV. Its proxy memory levelled off at 34 MiB for the last ten minutes | Systems team to run the [24-hour soak](dedicated-validation.md#3-workloads) on dedicated hosts with production signatures. |
 | Container configuration | Partial | Pinned bases, UID and GID, dropped capabilities, read-only root, memory, swap, PID and CPU limits, credential rotation and redacted logs checked at run time in [hosted runs](#hosted-run-on-cf131fa) | Repeat with the deployed secret mounts, rotation procedure, AV slot and network policy. |
 | Live container, Trivy and SBOM | Passed | Build, runtime suite, controlled DNS and TLS, slot recovery, Trivy for high and critical findings and an SBOM artifact on `cf131fa` in [hosted runs](#hosted-run-on-cf131fa) | Repeat on the release candidate and link the SBOM to its image digest. |
@@ -21,7 +21,7 @@ Status applies to the exact scope named. A passing fault test can demonstrate an
 | Equivalent competitors | Blocked | Blood has isolated kernels only. [Peer templates](../bench/peers/README.md) remain unqualified. | Require equivalent independently verified deployments before any proxy ranking. |
 | Local supply chain | Passed | Both locked graphs audited and checked, local Gitleaks and workflow reference checks | Repeat against current advisories and exact candidate tree before handoff. |
 | Hosted protections | Partial | Active main rules, environment reviewers and token policy inspected read-only | Maintainer to decide on independent review requirements and require green container evidence before sign-off. |
-| Hosted checks on candidate | Passed | All required checks, container validation, CodeQL and the scanner service job passed on `cf131fa`, started by hand. See [hosted runs](#hosted-run-on-cf131fa) | Repeat on the final candidate. Dependency review only runs for pull requests. |
+| Hosted checks on candidate | Partial | All required checks, container validation, CodeQL and the scanner service job passed on `cf131fa` and `a150491`, started by hand. See [hosted runs](#hosted-run-on-cf131fa). The commits after `a150491` ran only locally | Push and repeat on the final candidate. Dependency review only runs for pull requests. |
 | Candidate integrity and provenance | Not Assessed | Release workflow inspected. No candidate built or signed by GitHub. | Release owner to verify subject digest, source ref, workflow identity, SBOM contents and attestation against the downloaded artifact. |
 | Exit sign-off | Blocked | Mandatory controls and runtime evidence missing | Security and engineering owners must sign off the [audit](security-audit.md) and [results](phase2-results.md) after [M0 criteria](roadmap.md#m0--phase-2-completion-validated-security--performance-baseline) pass. |
 
@@ -124,7 +124,7 @@ This pass added counters, moved the slot and tenant suites into hosted CI and me
 |---|---|---|
 | Scanner and tenant telemetry | Added and tested. No measurable cost on a shared host | [Slots](scanner-slots.md#telemetry), [tenants](tenant-capacity.md#observability) |
 | Slot overhead | Wake-ups dominate small objects, copies large ones. The tested optimizations showed no reliable gain and none was adopted | [Investigation](performance-analysis.md#scanner-slot-overhead--2027-01-01) |
-| Before authentication | Once silent sockets fill the `unauthenticated` budget, nearly every new client is shut out. Established sessions are unaffected | [ADR 015](adr/015-pre-authentication-backpressure.md), needs a decision |
+| Before authentication | Once silent sockets fill the `unauthenticated` budget, nearly every new client is shut out. Established sessions are unaffected | Later addressed by [ADR 015](adr/015-pre-authentication-backpressure.md), see [below](#pre-authentication-queue-and-external-review--2027-01-01) |
 | Dedicated hardware | Plan only | [Validation plan](dedicated-validation.md) |
 
 Three 10-minute soaks ran twelve abusive clients of tenant A beside one steady client of tenant B. Each stalled a child about 350 times and sent 72 reload signals. The first two ran at the same time, before the review fixes. The last ran on the corrected build.
@@ -180,6 +180,45 @@ CodeQL raised one new alert, for a test client without an explicit minimum TLS v
 
 The tests used synthetic signatures on a shared GitHub runner with Ubuntu 24.04. They qualify neither the target operating system, nor production limits, nor performance. Logs expire, so the release owner must archive those of the final candidate.
 
+## Pre-authentication queue and external review · 2027-01-01
+
+The owner approved [ADR 015](adr/015-pre-authentication-backpressure.md) conditionally for controlled M0 development. The optional queue is implemented and off by default. This section covers the commits after `a150491`. They ran locally only, not in hosted CI.
+
+### Reviews by another model family
+
+OpenAI GPT-6.3-Astra, a new agent each time, reviewed read-only, in separate checkouts, and ran its own tests. No person has reviewed the code. The [review request](m0-review-request.md) is ready for one.
+
+| Range | Result | Findings |
+|---|---|---|
+| `f7fe734..a150491` | **Fail** | One High, three Medium, three Low |
+| `a150491..e6a8368` | Pass | No Critical or High, four Medium, four Low |
+| `a150491..d41013c`, after the fixes | Pass | No Critical or High, two Medium (both marked open below), two Low |
+
+| Finding | State |
+|---|---|
+| High: a supervisor stopped during a scan closed its connection before reaping the child, so the proxy could free the slot early | Fixed. The new test fails on the old build |
+| Medium: the same can happen when the supervisor is killed outright. In 40 trials the child outlived the connection by up to 1.1 ms, which is no bound | **Open.** Needs confirmation independent of the supervisor. The affected scan is still denied and the child keeps its cgroup limits. [Details](scanner-slots.md#protocol-and-failures) |
+| Medium: a scanner queue wait that woke late could start after its deadline | Fixed, with a test |
+| Medium: an oversized reply from the YARA child was read up to its valid prefix | Fixed for bytes that arrive together. A later extra byte spoils the next reply, which fails closed |
+| Medium: a scan dropped by a reload was logged as an engine block | Fixed, with a test |
+| Medium: a queued socket could be admitted after `session_secs` | Fixed, with a test |
+| Medium: if the whole process stalls, a socket admitted without waiting can authenticate after `auth_ms` or `session_secs`. Found in 5 and 3 of 48 forced trials, the same order as on `a150491`. Credentials were valid and inspection still applied | **Open.** Older than this change. Needs absolute deadlines from acceptance through authentication |
+| Medium: a client that leaves behind a large unread upload is not noticed while it waits | Accepted limit of TCP, documented. The deadline still ends the wait |
+| Low findings on task cleanup, soak checks, order of admission, wait times and wording | Fixed or stated in the documents. The last corrections, to one test and the wording, came after the final review |
+
+### Soaks with the queue
+
+Twelve abusive clients and one steady client shared a budget of 4 with 12 waiters. Both soaks ran at the same time on the final code for 10 minutes, with 350 stalled children each.
+
+| | YARA | ClamAV 1.5.5, synthetic database |
+|---|---|---|
+| Steady requests, refused | 50,583, none | 46,241, none |
+| Steady p50 / p95 / p99 / max, ms | 1.44 / 2.37 / 3.56 / 73.2 | 2.45 / 3.85 / 5.30 / 131 |
+| Reloads activated | 72 of 72 | 69 of 72 |
+| Proxy memory peak, change between halves | 61.7 MiB, +1.9 MiB | 28.6 MiB, +4.1 MiB |
+
+An earlier ClamAV soak of `e6a8368` **failed** after a minute. One scan of the steady tenant passed its 300 ms deadline and got 504, the correct denial. The run did not record the cause. In a later side-by-side run without a failure, `a150491` and `e6a8368` slowed down at the same moments for the same time, up to 177 ms. That points to the shared host, but does not prove it for the failed run. It is one more reason for [dedicated hosts](dedicated-validation.md).
+
 ## Container runbook
 
 The container suite passed on a [hosted runner](#hosted-run-on-cf131fa). Linux Docker was unavailable locally. `sh tests/container.sh` stopped at `docker version` with `docker: not found`. The WSL CLI symlink pointed to a missing Desktop integration binary, `/var/run/docker.sock` was absent and the Windows Docker client could not open `//./pipe/dockerDesktopLinuxEngine`. No image was built or started on this machine.
@@ -209,7 +248,7 @@ The Blood test driver compares five single-threaded native kernels against Rust 
 
 ## Hosted evidence
 
-Read-only GitHub checks found a main PR rule with zero required approvals, deletion and force-update restrictions, and four required checks covering Rust correctness, feature/build compatibility, dependency audit and Gitleaks. Container validation, CodeQL and Scorecard are outside that required set. Default workflow permissions are read-only and SHA pinning is required. All 55 action references in five local workflows use full commit IDs. Both release and benchmark environments restrict deployment to main and require reviewers but allow self-review. These settings do not demonstrate independent approval.
+Read-only GitHub checks found a main PR rule with zero required approvals, deletion and force-update restrictions, and four required checks covering Rust correctness, feature/build compatibility, dependency audit and Gitleaks. Container validation, CodeQL and Scorecard are outside that required set. Default workflow permissions are read-only and SHA pinning is required. All action references in five local workflows use full commit IDs, 60 at `a150491`. Both release and benchmark environments restrict deployment to main and require reviewers but allow self-review. These settings do not demonstrate independent approval.
 
 The release workflow checks the ref, manifest version, licenses, Rust tests and root dependency policy. It builds a production tarball, computes SHA-256, generates two SBOM formats from the workspace, requests OIDC build and SPDX attestations for the tarball and uploads a candidate bundle. Verify the SBOM describes shipped contents and independently check the tarball and attestations. A checksum beside its own archive cannot authenticate the source. No release or benchmark workflow was dispatched. No remote settings or published artifacts were changed.
 

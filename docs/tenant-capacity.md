@@ -37,7 +37,7 @@ The sum over tenants may not exceed the matching global limit. `limits.unauthent
 4. DNS, handshakes, body bytes and scans each take a tenant permit and the matching global one. A refusal rolls back and returns an empty 503, or closes after a partial commitment.
 5. Each engine has a bounded FIFO queue per tenant. A waiter runs at the first free slot of its own tenant or gets 503 after `queue_ms`. A request releases the YARA slot before it waits for ClamAV.
 
-Detached work keeps its permits until it really ends. A DNS lookup holds them past the caller's timeout. An abandoned scan holds them until the slot supervisor confirms reaping, as described in the [slot contract](scanner-slots.md#protocol-and-failures).
+Detached work keeps its permits until it really ends. A DNS lookup holds them past the caller's timeout. An abandoned scan holds them until the slot supervisor confirms reaping, or [dies itself](scanner-slots.md#protocol-and-failures), as described in the [slot contract](scanner-slots.md#protocol-and-failures).
 
 ## Waiting before authentication
 
@@ -70,7 +70,7 @@ Quotas belong to the tenant name and survive reloads, so a rotated token or rule
 
 ## Observability
 
-The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `limit` and `refused` per resource, queue occupancy and expiry per engine, and admitted and completed requests. The `global` entry has the same shape and totals all tenants. With reservations its own `refused` counts stay zero, because refusals happen at the tenant limit. Any other value means a broken guarantee. The exception is `global.unauthenticated`, whose `refused` counts sockets closed on arrival. There `queued` counts sockets that had to wait, `expired` those that reached `auth_queue_ms`, `abandoned` those whose client left first, and `wait` is a histogram of all waits. Tenant names appear in this private sample only.
+The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `limit` and `refused` per resource, queue occupancy and expiry per engine, and admitted and completed requests. The `global` entry has the same shape and totals all tenants. With reservations its own `refused` counts stay zero, because refusals happen at the tenant limit. Any other value means a broken guarantee. The exception is `global.unauthenticated`, whose `refused` counts sockets closed on arrival. There `queued` counts sockets that had to wait, `expired` those that reached their deadline, `abandoned` those whose client left first, and `wait` is a histogram of all waits. Tenant names appear in this private sample only.
 
 `denied` counts admissions refused by the tenant or the global limit. On the global row it totals all tenants and survives the removal of one. `wait` is a histogram of time in the engine queue, including waits that expired or were cancelled. `rejected` counts sessions, not requests. It includes every session with an accepted route that ended in a denial or error, such as blocked content or a kept-alive session that reached its idle deadline. Use `denied` to judge capacity. `admitted` includes each CONNECT, while `completed` leaves out the CONNECT of an inspected tunnel, so their difference is not a count of running requests.
 

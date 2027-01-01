@@ -20,7 +20,7 @@ once `0.1.0` is formally released.
 - **`isolation` setting:** defaults to `required`, which rejects shared clamd sockets. `preview` keeps them without a termination guarantee.
 
 ### Fixed
-- Stopping a slot supervisor during a scan now reaps the child before the proxy may reuse its slot.
+- Stopping a slot supervisor during a scan now reaps the child before the proxy may reuse its slot. Killing the supervisor outright still gives no such confirmation.
 - A scanner queue wait that ends late can no longer start a scan after its deadline.
 - A YARA child reply that already holds more than one frame is refused instead of read up to its valid prefix.
 - A scan dropped by a policy reload is no longer logged as `block engine=`.

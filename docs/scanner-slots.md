@@ -38,7 +38,7 @@ The supervisor clamps the lease to its configured maximum before reading content
 
 ## Telemetry
 
-When work started but did not finish, the supervisor reaps the child, sends the request number with status 504 (killed) or 503 (crashed), then closes. Neither status can release content, because only an exact 200 allows. The proxy counts the report even if the client has already left. A lost report never changes a verdict or frees a permit early.
+When work started but did not finish, a running supervisor reaps the child, sends the request number with status 504 (killed) or 503 (crashed), then closes. Neither status can release content, because only an exact 200 allows. The proxy counts the report even if the client has already left. A lost report never changes a verdict or frees a permit early.
 
 Each engine has the counters below in the SIGUSR1 sample, under `yara_slot` and `clam_slot`. [The exporter](../bench/metrics.py) publishes them as `pylartes_yara_slot_killed_total` and so on, without tenant names.
 

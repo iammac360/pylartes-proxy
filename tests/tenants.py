@@ -481,17 +481,21 @@ class Tenants(unittest.TestCase):
             wait_until(lambda: idle(lab))
 
     def test_hidden_departure_still_ends_at_the_deadline(self):
-        limits = queued(auth_ms=5000, queue_ms=500)
+        limits = queued(auth_ms=5000, queue_ms=1500)
         with pair(limits) as (lab, _), contextlib.ExitStack() as stack:
             silent(lab, stack, 2)
             client = socket.create_connection(("127.0.0.1", lab.proxy_port))
-            # More than the receive window, so the close never becomes visible.
+            client.sendall(head(lab, A, BODY))
+            wait_until(lambda: door(lab)["waiting"] == 1)
+            # Unsent data stays ahead of the close, which never becomes visible.
             client.setblocking(False)
-            with contextlib.suppress(BlockingIOError):
-                client.sendall(head(lab, A, BODY) + bytes(BODY))
-            client.setblocking(True)
+            with self.assertRaises(BlockingIOError):
+                while True:
+                    client.send(bytes(65536))
             client.close()
-            wait_until(lambda: door(lab)["waiting"] == 0, seconds=2)
+            time.sleep(0.2)
+            self.assertEqual(door(lab)["waiting"], 1)
+            wait_until(lambda: door(lab)["waiting"] == 0, seconds=3)
             self.assertEqual(door(lab)["expired"], 1)
             stack.close()
             wait_until(lambda: idle(lab))
