@@ -30,6 +30,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Confirm the tested commit
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Tested $GITHUB_SHA for branch head $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
@@ -50,14 +57,39 @@ jobs:
       - name: Build isolated loopback-lab binary
         run: cargo build --locked --release --features loopback-lab
 
-      - name: Run loopback functional & fail-closed checks
-        run: python3 bench/check.py
-
-      - name: Run differential parser & TLS/reload security suite
+      # Pinned by digest and unpacked without maintainer scripts.
+      - name: Install test scanner and parser
         run: |
+          sh tests/fetch_clamd.sh "$RUNNER_TEMP/clamd"
           python3 -m venv "$RUNNER_TEMP/lab"
           "$RUNNER_TEMP/lab/bin/pip" install --require-hashes -r tests/requirements.txt
-          "$RUNNER_TEMP/lab/bin/python" tests/security.py
+          echo "$RUNNER_TEMP/clamd/usr/sbin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/clamd/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+          echo "PYLARTES_LOG_DIR=$RUNNER_TEMP/suite-logs" >> "$GITHUB_ENV"
+
+      - name: Run loopback functional & fail-closed checks
+        run: |
+          tests/ci.sh functional 120 python3 bench/check.py
+          tests/ci.sh functional-clamd 180 python3 bench/check.py --clamd
+
+      - name: Run differential parser & TLS/reload security suite
+        run: tests/ci.sh security 180 "$RUNNER_TEMP/lab/bin/python" tests/security.py
+
+      # These stay inside this job, because the main ruleset requires it by name.
+      - name: Run scanner isolation, timeout and recovery suite
+        run: tests/ci.sh workers 240 python3 tests/workers.py --clamd
+
+      - name: Run tenant capacity and cross-tenant pressure suite
+        run: tests/ci.sh tenants 300 python3 tests/tenants.py --clamd
+
+      - name: Upload redacted suite logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: correctness-suite-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/suite-logs/*.txt
 
       - name: Run benchmark gate unit tests and non-gating smoke pass
         run: |
@@ -81,6 +113,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Confirm the tested commit
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Tested $GITHUB_SHA for branch head $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
@@ -94,3 +133,78 @@ jobs:
 
       - name: Verify all-features check
         run: cargo check --locked --all-features
+
+  isolation:
+    name: Scanner Service, Cgroup & Soak Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Confirm the tested commit
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Tested $GITHUB_SHA for branch head $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.100.1"
+
+      - name: Build lab and production binaries
+        run: |
+          cargo build --locked --release --features loopback-lab
+          cargo build --locked --release --no-default-features --target-dir target/production
+          sha256sum target/release/pylartes target/production/release/pylartes | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install test scanner
+        run: |
+          sh tests/fetch_clamd.sh "$RUNNER_TEMP/clamd"
+          echo "$RUNNER_TEMP/clamd/usr/sbin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/clamd/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+          echo "PYLARTES_LOG_DIR=$RUNNER_TEMP/suite-logs" >> "$GITHUB_ENV"
+
+      - name: Repeat kill and recovery cycles
+        run: tests/ci.sh worker-stress 600 python3 tests/workers.py --clamd --stress
+
+      # A transient unit delegates a cgroup to the unprivileged runner account.
+      # Only root can signal these suites, so the inner limits expire first.
+      - name: Exhaust slot process and memory ceilings
+        run: |
+          tests/ci.sh cgroup 330 sudo timeout --kill-after=10 300 \
+            systemd-run --quiet --pipe --wait --collect -p RuntimeMaxSec=290 \
+            --uid="$(id -u)" --gid="$(id -g)" -p Delegate=yes -p WorkingDirectory="$PWD" \
+            -E PATH="$PATH" -E LD_LIBRARY_PATH="$LD_LIBRARY_PATH" \
+            sh tests/delegated.sh python3 tests/slot_cgroup.py --disposable target/production/release/pylartes
+
+      - name: Run the production slot unit under systemd
+        run: |
+          tests/ci.sh unit 630 sudo timeout --kill-after=10 600 python3 tests/slot_unit.py --disposable \
+            target/production/release/pylartes "$RUNNER_TEMP/clamd"
+
+      # Short regression signal. It is no substitute for a dedicated long soak.
+      - name: Run short tenant soaks
+        run: |
+          tests/ci.sh soak-yara 240 python3 tests/tenants.py --soak 60
+          tests/ci.sh soak-clamd 240 python3 tests/tenants.py --soak 60 --clamd
+
+      - name: Upload redacted suite logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: isolation-suite-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/suite-logs/*.txt

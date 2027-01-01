@@ -4,8 +4,10 @@ import contextlib
 import hashlib
 import http.client
 import http.server
+import os
 import re
 import secrets
+import shutil
 import socket
 import socketserver
 import ssl
@@ -215,6 +217,7 @@ class Lab(contextlib.ExitStack):
 
     def _start(self, real_av):
         self.tmp = tmp = Path(self.enter_context(tempfile.TemporaryDirectory()))
+        self.callback(self._keep_logs)
         credentials(tmp)
         self.tokens = {
             k: secrets.token_urlsafe(32)
@@ -263,6 +266,13 @@ class Lab(contextlib.ExitStack):
             self.fake.override = None
             self.fake.version = b"ClamAV fixture/1\0"
             self.av_version = "ClamAV fixture/1"
+
+    def _keep_logs(self):
+        """Runs after every process has stopped. Configuration and keys stay behind."""
+        target = os.environ.get("PYLARTES_LOG_DIR")
+        if target:
+            for log in self.tmp.glob("*.log"):
+                shutil.copyfile(log, Path(target) / f"{self.tmp.name}.{log.name}")
 
     def server(self, instance):
         self.enter_context(instance)

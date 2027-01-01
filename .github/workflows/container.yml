@@ -9,8 +9,10 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "src/**"
-      - "tests/container.sh"
-      - "tests/requirements.txt"
+      - "tests/**"
+      - "bench/*.py"
+      - "fuzz/seeds/**"
+      - "config.example.toml"
       - ".github/workflows/container.yml"
   pull_request:
     paths:
@@ -19,8 +21,10 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "src/**"
-      - "tests/container.sh"
-      - "tests/requirements.txt"
+      - "tests/**"
+      - "bench/*.py"
+      - "fuzz/seeds/**"
+      - "config.example.toml"
       - ".github/workflows/container.yml"
   schedule:
     # Weekly base image CVE re-scan on Monday at 04:23 UTC
@@ -50,6 +54,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Confirm the tested commit
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Tested $GITHUB_SHA for branch head $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

@@ -9,6 +9,9 @@ tests/*
 !tests/default.rs
 !tests/framing.rs
 !tests/security.py
+!tests/workers.py
+!tests/tenants.py
+!tests/egress.py
 !tests/requirements.txt
 !fuzz/
 fuzz/*

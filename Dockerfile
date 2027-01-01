@@ -16,7 +16,7 @@ RUN python3 -m venv /opt/lab && /opt/lab/bin/pip install --require-hashes -r tes
 RUN cargo test --release --locked && cargo build --release --locked --features loopback-lab
 ENV PATH="/opt/lab/bin:/usr/sbin:${PATH}" PYTHONDONTWRITEBYTECODE=1
 USER 65532:65532
-CMD ["sh", "-ec", "python bench/check.py --clamd && python tests/security.py"]
+CMD ["sh", "-ec", "python bench/check.py --clamd && python tests/security.py && python tests/workers.py --clamd && python tests/tenants.py --clamd"]
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 COPY --from=build /app/target/release/pylartes /usr/local/bin/pylartes

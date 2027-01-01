@@ -9,8 +9,12 @@ cleanup() {
     docker image rm "$tag:validation" "$tag:runtime" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+# A signal alone would skip the EXIT trap in dash.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 docker build --target validation -t "$tag:validation" .
-docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
+# Test images run fixture programs from /tmp, which Docker otherwise mounts noexec.
+docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777,size=128m \
     --cap-drop ALL --security-opt no-new-privileges "$tag:validation"
 docker build -t "$tag:runtime" .
 # Use a private config and a throwaway random digest. No external origin is contacted.
@@ -98,3 +102,4 @@ docker logs "$id" 2>&1 | docker exec -i "$id" sh -ec '
 docker stop --time 8 "$id" >/dev/null
 test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
 docker logs "$id" 2>&1 | grep -q '^final '
+sh tests/container_net.sh "$tag:validation" "$tag:runtime"
