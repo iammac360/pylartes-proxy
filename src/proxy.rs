@@ -88,7 +88,12 @@ impl Server {
     }
     pub fn gauges(&self, active: usize) -> serde_json::Value {
         let g = &self.global;
+        let yara = self.metrics.counts.yara_slot.quarantined.load(Relaxed);
+        let clam = self.metrics.counts.clam_slot.quarantined.load(Relaxed);
         serde_json::json!({
+            "yara_quarantined":yara,
+            "clam_quarantined":clam,
+            "scanner_degraded":u8::from(yara != 0 || clam != 0),
             "active_connections":active,
             "in_flight":g.requests.used(),
             "dns":g.dns.used(),

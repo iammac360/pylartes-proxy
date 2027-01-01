@@ -1,4 +1,9 @@
 //! One supervisor per tenant, generation and engine. No proxy secrets in the slot.
+#[cfg(feature = "loopback-lab")]
+mod custody;
+#[cfg(feature = "loopback-lab")]
+pub use custody::{one_job, same_slots};
+
 use crate::{
     capacity::Permits,
     http::{Failure, Result},
@@ -30,7 +35,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Endpoints {
     generation: String,
@@ -40,6 +45,8 @@ pub struct Endpoints {
     clam: Option<String>,
 }
 pub struct Workers {
+    #[cfg(feature = "loopback-lab")]
+    custody: Option<String>,
     endpoints: Endpoints,
     yara: [u8; 32],
     clam: [u8; 32],
@@ -115,6 +122,7 @@ impl Workers {
         rules: &[Literal],
         clam: Option<&Clam>,
         preview: bool,
+        custody: bool,
     ) -> anyhow::Result<Self> {
         ensure!(
             identifier(&e.generation)
@@ -135,7 +143,10 @@ impl Workers {
                     .all(|p| p.starts_with('/')),
             "missing or conflicting worker endpoints"
         );
+        ensure!(!custody || cfg!(feature = "loopback-lab"));
         Ok(Self {
+            #[cfg(feature = "loopback-lab")]
+            custody: custody.then(|| name.to_owned()),
             yara: binding(name, &e.generation, rules, None),
             clam: binding(name, &e.generation, &[], clam),
             failed: Mutex::default(),
@@ -167,6 +178,11 @@ impl Workers {
         let path = path.as_ref().ok_or(Failure(503))?;
         let id = NEXT.fetch_add(1, Relaxed);
         let end = now() + limit.as_nanos() as u64;
+        #[cfg(feature = "loopback-lab")]
+        if let Some(tenant) = &self.custody {
+            let slot = custody::Slot::new(self, path, tenant, av, counts);
+            return slot.scan(permit, key, id, end, data).await;
+        }
         let mut lease = Lease {
             stream: None,
             permit: Some(permit),
@@ -265,10 +281,7 @@ fn child_command(mode: &str) -> Command {
 // Install the kernel backstop before consuming rules or executing clamd.
 // Recheck the expected parent to close the fork-to-prctl race.
 pub fn child(mode: &str, mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
-    use rustix::process::{Signal, getppid, set_parent_process_death_signal};
-    let parent = args.next().context("no supervisor")?.parse::<i32>()?;
-    set_parent_process_death_signal(Some(Signal::KILL))?;
-    ensure!(getppid().is_some_and(|pid| pid.as_raw_pid() == parent));
+    arm_parent(&mut args)?;
     if mode == "--yara-worker" {
         return yara_worker();
     }
@@ -284,6 +297,13 @@ pub fn child(mode: &str, mut args: impl Iterator<Item = String>) -> anyhow::Resu
         .exec()
         .into())
 }
+fn arm_parent(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
+    use rustix::process::{Signal, getppid, set_parent_process_death_signal};
+    let parent = args.next().context("no supervisor")?.parse::<i32>()?;
+    set_parent_process_death_signal(Some(Signal::KILL))?;
+    ensure!(getppid().is_some_and(|pid| pid.as_raw_pid() == parent));
+    Ok(())
+}
 struct Owned(Child);
 impl Drop for Owned {
     fn drop(&mut self) {
@@ -295,8 +315,30 @@ impl Drop for Owned {
         eprintln!("slot reaped pid={}", self.0.id());
     }
 }
+enum Parentage {
+    Local(Owned),
+    #[cfg(feature = "loopback-lab")]
+    Custodian(u32),
+}
+impl Parentage {
+    fn id(&self) -> u32 {
+        match self {
+            Self::Local(child) => child.0.id(),
+            #[cfg(feature = "loopback-lab")]
+            Self::Custodian(pid) => *pid,
+        }
+    }
+    fn exited(&mut self) -> io::Result<bool> {
+        match self {
+            Self::Local(child) => Ok(child.0.try_wait()?.is_some()),
+            // The custodian checks worker liveness and confirms completion independently.
+            #[cfg(feature = "loopback-lab")]
+            Self::Custodian(_) => Ok(false),
+        }
+    }
+}
 struct Engine {
-    child: Owned,
+    child: Parentage,
     channel: Option<UnixStream>,
 }
 impl Engine {
@@ -318,7 +360,7 @@ impl Engine {
                 sleep(Duration::from_millis(20)).await;
             }
             Ok(Self {
-                child,
+                child: Parentage::Local(child),
                 channel: None,
             })
         } else {
@@ -337,14 +379,14 @@ impl Engine {
             channel.write_all(&init).await?;
             ensure!(channel.read_u8().await? == 1);
             Ok(Self {
-                child,
+                child: Parentage::Local(child),
                 channel: Some(channel),
             })
         }
     }
     async fn run(&mut self, c: &Config, id: u64, data: &[u8]) -> Result<()> {
         if let Some(av) = &c.clam {
-            return scan::clamd(av, data, Some(self.child.0.id())).await;
+            return scan::clamd(av, data, Some(self.child.id())).await;
         }
         let stream = self.channel.as_mut().ok_or(Failure(503))?;
         stream.write_u64(id).await?;
@@ -449,7 +491,7 @@ async fn job(
         }
     };
     let status = timeout(Duration::from_nanos(end.saturating_sub(now())), work).await??;
-    if engine.child.0.try_wait()?.is_some() {
+    if engine.child.exited()? {
         progress.phase = Phase::Crashed;
     }
     ensure!(now() < end && progress.phase == Phase::Running);
@@ -522,7 +564,7 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
             fs::set_permissions(&c.socket, fs::Permissions::from_mode(0o660))?;
             eprintln!(
                 "slot ready pid={} startup_ms={}",
-                engine.child.0.id(),
+                engine.child.id(),
                 started.elapsed().as_millis()
             );
             loop {
@@ -540,7 +582,7 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
                 if result.is_err() {
                     // An abandoned or mismatched frame never reached the engine.
                     // Keep a live idle child instead of paying for a cold start.
-                    if progress.phase == Phase::Idle && engine.child.0.try_wait()?.is_none() {
+                    if progress.phase == Phase::Idle && !engine.child.exited()? {
                         eprintln!("slot refused frame");
                         peer = None;
                         continue;
@@ -620,7 +662,7 @@ mod tests {
     #[tokio::test]
     async fn only_an_exact_child_reply_is_clean() {
         let mut engine = Engine {
-            child: Owned(Command::new("sleep").arg("5").spawn().unwrap()),
+            child: Parentage::Local(Owned(Command::new("sleep").arg("5").spawn().unwrap())),
             channel: None,
         };
         let c = Config::fixture();
@@ -651,7 +693,7 @@ mod tests {
         let c = Config::fixture();
         let child = Owned(Command::new("sleep").arg("5").spawn().unwrap());
         let mut engine = Engine {
-            child,
+            child: Parentage::Local(child),
             channel: None,
         };
         a.write_all(&key).await.unwrap();

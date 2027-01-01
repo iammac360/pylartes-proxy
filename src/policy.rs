@@ -100,6 +100,8 @@ pub enum Isolation {
     #[default]
     Required,
     Preview,
+    #[cfg(feature = "loopback-lab")]
+    Custodied,
 }
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Debug)]
 pub enum Class {
@@ -315,6 +317,10 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
     let mut tenants: Vec<Tenant> = Vec::new();
     let mut cache_capacity = 0;
     let preview = cfg.isolation == Isolation::Preview;
+    #[cfg(feature = "loopback-lab")]
+    let custody = cfg.isolation == Isolation::Custodied;
+    #[cfg(not(feature = "loopback-lab"))]
+    let custody = false;
     let mut slots = HashSet::new();
     let reserved = cfg.tenant.iter().any(|t| t.reserve.is_some());
     ensure!(
@@ -354,7 +360,9 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
         );
         let workers = t
             .workers
-            .map(|e| crate::worker::Workers::new(e, &t.name, &t.rule, t.clam.as_ref(), preview))
+            .map(|e| {
+                crate::worker::Workers::new(e, &t.name, &t.rule, t.clam.as_ref(), preview, custody)
+            })
             .transpose()?;
         ensure!(
             workers
@@ -480,6 +488,12 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
         } else {
             Reserve::global(l)
         };
+        if custody {
+            ensure!(
+                (!supervised(false) || size.yara == 1) && (!supervised(true) || size.clam == 1),
+                "custody requires one reservation per configured engine"
+            );
+        }
         tenants.push(Tenant {
             quota: Arc::new(Quota::new(size)),
             name: t.name,

@@ -51,6 +51,16 @@ async fn reload(
                     && next.reserved == active.load().reserved
                     && next.limits == active.load().limits =>
             {
+                #[cfg(feature = "loopback-lab")]
+                if next.isolation == policy::Isolation::Custodied
+                    && !worker::same_slots(&active.load(), &next)
+                {
+                    server.metrics.counts.reload_failed.fetch_add(1, Relaxed);
+                    server
+                        .metrics
+                        .event("reload rejected changed custody assignment".into());
+                    continue;
+                }
                 if let Err(reason) = ledger.bind(&mut next) {
                     server.metrics.counts.reload_failed.fetch_add(1, Relaxed);
                     server.metrics.event(format!("reload rejected {reason}"));
@@ -79,6 +89,8 @@ fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some(mode @ ("--yara-worker" | "--av-worker")) => return worker::child(mode, args),
+        #[cfg(feature = "loopback-lab")]
+        Some("--job-supervisor") => return worker::one_job(args),
         Some("--slot") => {
             let path = args
                 .next()

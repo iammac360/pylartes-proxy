@@ -68,6 +68,12 @@ pub struct Slot {
     /// Overdue slots that still hold their permits. Exported as a gauge.
     #[serde(skip)]
     pub held: AtomicU64,
+    #[cfg(feature = "loopback-lab")]
+    pub quarantines: AtomicU64,
+    #[cfg(feature = "loopback-lab")]
+    pub recovered: AtomicU64,
+    #[serde(skip)]
+    pub quarantined: AtomicU64,
 }
 impl Slot {
     pub fn ended(&self, status: Option<u16>) {

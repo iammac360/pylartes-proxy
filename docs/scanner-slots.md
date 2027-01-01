@@ -1,5 +1,7 @@
 # M0 scanner slots · Linux preview
 
+The [controlled M0 profile](../deploy/m0/README.md) uses single-job processes and independent lifecycle evidence. The rest of this document describes the earlier warm profiles. Their supervisor-loss finding remains open.
+
 A slot is a trusted local service with its own supervisor and one child per tenant, engine and generation. The proxy never launches from client input. The supervisor receives no proxy configuration, token digest, TLS key or CA key. Trust the host, service manager, executable, operator-owned configuration, YARA rule source and AV database. A compromised verifier can still lie about a verdict. The service and its child share a security principal and resource group, separate from the proxy.
 
 ## Migration
