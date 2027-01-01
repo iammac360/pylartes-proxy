@@ -6,9 +6,11 @@ The [slot contract](../scanner-slots.md) describes the implemented one-worker se
 
 ## Context before the change
 
-[Pipeline::yara](../../src/scan.rs#L289) moves an owned byte reservation, scan permit and rules into a Tokio blocking job. The caller can time out while the job still runs. YARA-X has its own timeout but shares memory and CPU with the proxy. Runtime shutdown limits the wait. It cannot independently kill that job. The process holds tenant credentials and TLS keys.
+Function names refer to commit `837683c`.
 
-[Pipeline::inspect](../../src/scan.rs#L332) uses fresh Unix connections to an operator's clamd. Dropping them ends the proxy's wait. There is no cancellation acknowledgement or job-specific kill handle. A client permit can be reused before daemon work has drained. The concurrent timeout test demonstrates this distinction with held INSTREAM handlers. It does not establish how long a particular clamd keeps scanning. Queue and service timeouts apply separately per engine. Session and exchange timeouts can fire first.
+`Pipeline::yara` moves an owned byte reservation, scan permit and rules into a Tokio blocking job. The caller can time out while the job still runs. YARA-X has its own timeout but shares memory and CPU with the proxy. Runtime shutdown limits the wait. It cannot independently kill that job. The process holds tenant credentials and TLS keys.
+
+`Pipeline::inspect` uses fresh Unix connections to an operator's clamd. Dropping them ends the proxy's wait. There is no cancellation acknowledgement or job-specific kill handle. A client permit can be reused before daemon work has drained. The concurrent timeout test demonstrates this distinction with held INSTREAM handlers. It does not establish how long a particular clamd keeps scanning. Queue and service timeouts apply separately per engine. Session and exchange timeouts can fire first.
 
 ## Approved design
 

@@ -16,6 +16,7 @@ once `0.1.0` is formally released.
 
 ### Changed (Breaking — Scanner isolation)
 - **Supervised scanner slots:** class C and D routes now require `tenant.workers` endpoints served by `pylartes --slot`. Each slot owns one killable child per tenant, engine and generation ([ADR 013](docs/adr/013-bounded-scanner-workers.md), [contract](docs/scanner-slots.md)).
+- **Tenant reservations:** `tenant.reserve` gives each tenant non-borrowing connections, requests, DNS, handshakes, buffered bytes, scanner slots and waiters. Required isolation rejects several tenants without it ([ADR 014](docs/adr/014-tenant-capacity.md), [contract](docs/tenant-capacity.md)). The first request head now has a 2 s deadline (`limits.auth_ms`), and `limits.dns` may not exceed 256.
 - **`isolation` setting:** defaults to `required`, which rejects shared clamd sockets. `preview` keeps them without a termination guarantee.
 
 ### Added

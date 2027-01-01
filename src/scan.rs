@@ -1,4 +1,5 @@
 use crate::{
+    capacity::{Permits, Quota, admit},
     http::{Body, Failure, Result},
     metrics::{Counters, Metrics},
     policy::{Clam, Class, Limits, Route, Tenant, identifier},
@@ -8,13 +9,12 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
-    sync::{Arc, Mutex, atomic::Ordering::Relaxed},
+    sync::{Mutex, atomic::Ordering::Relaxed},
     time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncBufRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::UnixStream,
-    sync::{OwnedSemaphorePermit, Semaphore},
     time::timeout,
 };
 use yara_x::{Compiler, Scanner};
@@ -151,51 +151,17 @@ impl Verdicts {
     }
 }
 
-struct Pool {
-    active: Arc<Semaphore>,
-    waiting: Semaphore,
-    size: (usize, usize),
-    budget: Duration,
-}
-impl Pool {
-    fn new(n: usize, l: &Limits) -> Self {
-        Self {
-            active: Arc::new(Semaphore::new(n)),
-            waiting: Semaphore::new(l.waiters),
-            size: (n, l.waiters),
-            budget: Duration::from_millis(l.queue_ms),
-        }
-    }
-    /// Occupied includes abandoned leases whose supervisor has not confirmed reaping.
-    fn gauges(&self) -> (usize, usize) {
-        (
-            self.size.0 - self.active.available_permits(),
-            self.size.1 - self.waiting.available_permits(),
-        )
-    }
-    async fn enter(&self) -> Result<OwnedSemaphorePermit> {
-        if let Ok(p) = self.active.clone().try_acquire_owned() {
-            return Ok(p);
-        }
-        let _queue = self.waiting.try_acquire().map_err(|_| Failure(503))?;
-        timeout(self.budget, self.active.clone().acquire_owned())
-            .await
-            .map_err(|_| Failure(503))?
-            .map_err(|_| Failure(503))
-    }
-}
 pub struct Pipeline {
-    yara: Pool,
-    clam: Pool,
-    bytes: Arc<Semaphore>,
+    queue: Duration,
     deadline: Duration,
     max: usize,
 }
 struct Held {
     data: Vec<u8>,
-    _permit: OwnedSemaphorePermit,
+    _permit: Permits,
 }
 pub struct Context<'a> {
+    pub global: &'a Quota,
     pub tenant: &'a Tenant,
     pub route: &'a Route,
     pub metrics: &'a Metrics,
@@ -289,7 +255,7 @@ impl Context<'_> {
         av: bool,
         data: &[u8],
         deadline: Duration,
-        permit: OwnedSemaphorePermit,
+        permit: Permits,
     ) -> Result<()> {
         let mut retired = self.retired.subscribe();
         tokio::select! {
@@ -302,25 +268,21 @@ impl Context<'_> {
 impl Pipeline {
     pub fn new(l: &Limits) -> Self {
         Self {
-            yara: Pool::new(l.yara, l),
-            clam: Pool::new(l.clam, l),
-            bytes: Arc::new(Semaphore::new(l.buffered_bytes)),
+            queue: Duration::from_millis(l.queue_ms),
             deadline: Duration::from_millis(l.scan_ms),
             max: l.body_bytes,
         }
-    }
-    pub fn available_bytes(&self) -> usize {
-        self.bytes.available_permits()
-    }
-    /// Occupied and waiting counts for YARA, then ClamAV.
-    pub fn gauges(&self) -> [(usize, usize); 2] {
-        [self.yara.gauges(), self.clam.gauges()]
     }
     async fn yara(&self, ctx: &Context<'_>, held: Held) -> Result<Held> {
         let rules = ctx.tenant.rules.clone().ok_or(Failure(503))?;
         let counts = ctx.metrics.counts.clone();
         let queued = Instant::now();
-        let permit = self.yara.enter().await?;
+        let permit = ctx
+            .tenant
+            .quota
+            .yara
+            .enter(&ctx.global.yara, self.queue)
+            .await?;
         let deadline = self.deadline;
         if let Some(workers) = ctx.tenant.workers.as_ref().filter(|w| w.has(false)) {
             let start = Instant::now();
@@ -416,9 +378,15 @@ impl Pipeline {
         }
         if ctx.route.class == Class::D {
             let queued = Instant::now();
-            let permit = self.clam.enter().await.inspect_err(|_| {
-                counts.clam_failed.fetch_add(1, Relaxed);
-            })?;
+            let permit = ctx
+                .tenant
+                .quota
+                .clam
+                .enter(&ctx.global.clam, self.queue)
+                .await
+                .inspect_err(|_| {
+                    counts.clam_failed.fetch_add(1, Relaxed);
+                })?;
             let start = Instant::now();
             counts.clam_queue.observe(start - queued);
             let verdict = if let Some(workers) = ctx.tenant.workers.as_ref().filter(|w| w.has(true))
@@ -487,11 +455,7 @@ impl Pipeline {
                     return Err(Failure(403));
                 }
             } else {
-                let permit = self
-                    .bytes
-                    .clone()
-                    .try_acquire_many_owned(len as u32)
-                    .map_err(|_| Failure(503))?;
+                let permit = admit(&ctx.tenant.quota.bytes, &ctx.global.bytes, len)?;
                 let mut h = Held {
                     data: vec![0; len],
                     _permit: permit,
@@ -618,20 +582,5 @@ mod tests {
         a.insert([2; 32], now, &counts);
         assert!(!a.contains(&[1; 32], now));
         assert_eq!(counts.evicted.load(Relaxed), 1);
-    }
-    #[tokio::test]
-    async fn bounded_wait_and_recovery() {
-        let p = Pool::new(
-            1,
-            &Limits {
-                waiters: 1,
-                queue_ms: 2,
-                ..Limits::default()
-            },
-        );
-        let slot = p.enter().await.unwrap();
-        assert_eq!(p.enter().await.unwrap_err(), Failure(503));
-        drop(slot);
-        assert!(p.enter().await.is_ok());
     }
 }

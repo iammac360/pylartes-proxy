@@ -7,6 +7,9 @@ isolation = "required"
 
 [limits]
 connections = 256
+# With tenant reservations, sockets that have not authenticated yet.
+unauthenticated = 32
+auth_ms = 2000
 requests = 128
 dns = 16
 handshakes = 16
@@ -22,6 +25,8 @@ session_secs = 300
 [[tenant]]
 name = "demo"
 token_sha256 = "REPLACE_WITH_SHA256"
+# Required on every tenant once there is more than one, see docs/tenant-capacity.md.
+# reserve = { connections = 64, requests = 32, dns = 4, handshakes = 4, buffered_bytes = 16777216, yara = 1, clam = 1, waiters = 4 }
 
 # Required for D. Set version to the exact response to zVERSION, excluding NUL.
 # clam = { socket = "/run/pylartes-demo_av/clamd.sock", version = "ClamAV ENGINE/DB/DATE" }

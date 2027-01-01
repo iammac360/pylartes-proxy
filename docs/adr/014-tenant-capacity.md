@@ -1,12 +1,14 @@
 # ADR 014 · Tenant capacity and bounded service
 
-**Proposed for M0. Owner approval required before implementation.**
+**Approved for M0 and implemented with explicit reservations.** The [tenant contract](../tenant-capacity.md) describes configuration, admission order and the limits of the guarantee. Two choices go beyond the text below. Required isolation rejects several tenants without reservations, so the shared behaviour cannot be deployed by omission. Preview keeps it. Borrowing and deficit round robin remain unimplemented.
 
-## Context
+## Context before the change
 
-[Admission](../../src/main.rs#L124) limits live sockets before authentication. [Server::start](../../src/proxy.rs#L97) takes a global request permit before selecting a tenant. [Snapshot::select](../../src/policy.rs#L397) authenticates the bearer digest and checks the destination tuple. Persistent traffic stays bound to this tenant and route. [Pipeline](../../src/scan.rs#L276) has a single byte budget and a global active and waiter pool per engine. A partial body reserves its declared length. FIFO admission among requests does not bound the number of requests one tenant places ahead of another.
+Function names refer to commit `837683c`.
 
-## Decision requested
+`Admission` limits live sockets before authentication. `Server::start` takes a global request permit before selecting a tenant. `Snapshot::select` authenticates the bearer digest and checks the destination tuple. Persistent traffic stays bound to this tenant and route. `Pipeline` has a single byte budget and a global active and waiter pool per engine. A partial body reserves its declared length. FIFO admission among requests does not bound the number of requests one tenant places ahead of another.
+
+## Approved design
 
 Keep a process-lifetime ledger outside immutable snapshots. Validate the union of old and new reservations before publishing. Reuse entries for unchanged tenant IDs. Tombstone removals until all old permits and workers have drained. Reject conflicting or overcommitted identity updates and retain the current snapshot. Fence and reap old workers before issuing leases after a restart.
 
@@ -30,4 +32,4 @@ Use a deterministic clock and held scanner completions for scheduling tests. Rep
 * Mix slow 2 MiB partial uploads and small clean objects, held scans, disconnects, immediate retries and token/policy rotations. Assert no phantom capacity, leaked byte permits, stale deliveries or cross-tenant cache reuse. Verify over-quota work fails closed, all counters return to idle after drain and service resumes without restart.
 * During the soak sample global and tenant occupancy, worker memory and queue depth. Fail on any cap breach, unexplained growth or starvation. Repeat with slow unauthenticated clients and report pre-authentication limits separately.
 
-The current [pressure tests](../../tests/security.py#L296) characterize shared-limit denials. Replace those expected denials with reservation assertions only when this proposal is implemented and enabled.
+The [pressure tests](../../tests/security.py) still characterize shared-limit denials under preview. [Reservation tests](../../tests/tenants.py) require the opposite for the same load.

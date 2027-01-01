@@ -1,8 +1,10 @@
 use crate::{
+    capacity::{Permits, Quota, Reserve},
     http::{Failure, Request, Result, hostname},
     scan::{self, Literal, Verdicts},
 };
 use anyhow::{Context, ensure};
+use rustix::process::{Resource, getrlimit};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
@@ -12,7 +14,7 @@ use std::{
     sync::Arc, time::Duration,
 };
 use subtle::ConstantTimeEq;
-use tokio::{net::TcpStream, sync::Semaphore, time::timeout};
+use tokio::{net::TcpStream, time::timeout};
 use tokio_rustls::rustls::{
     ClientConfig, RootCertStore, ServerConfig,
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
@@ -32,6 +34,8 @@ struct File {
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {
     pub connections: usize,
+    pub unauthenticated: usize,
+    pub auth_ms: u64,
     pub requests: usize,
     pub dns: usize,
     pub handshakes: usize,
@@ -48,6 +52,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             connections: 256,
+            unauthenticated: 32,
+            auth_ms: 2000,
             requests: 128,
             dns: 16,
             handshakes: 16,
@@ -68,6 +74,7 @@ struct TenantFile {
     name: String,
     token_sha256: String,
     route: Vec<RouteFile>,
+    reserve: Option<Reserve>,
     workers: Option<crate::worker::Endpoints>,
     #[serde(default)]
     rule: Vec<Literal>,
@@ -149,10 +156,14 @@ pub struct Tenant {
     pub workers: Option<crate::worker::Workers>,
     /// Shared daemon without a termination boundary. Set only under preview isolation.
     pub shared_clam: Option<Clam>,
+    /// Replaced by the live quota when the ledger accepts this snapshot.
+    pub quota: Arc<Quota>,
 }
 pub struct Snapshot {
     pub listen: SocketAddr,
     pub isolation: Isolation,
+    /// Every tenant holds an explicit non-borrowing reservation.
+    pub reserved: bool,
     pub limits: Limits,
     pub tenants: Vec<Tenant>,
     pub version: String,
@@ -274,6 +285,7 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
     ensure!(
         [
             l.connections,
+            l.unauthenticated,
             l.requests,
             l.dns,
             l.handshakes,
@@ -283,8 +295,11 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
         ]
         .iter()
         .all(|n| (1..=65536).contains(n))
+            // Lookups share Tokio's 512 blocking threads with reloads and hashing.
+            && l.dns <= 256
             && (1..=64 << 20).contains(&l.body_bytes)
             && (l.body_bytes..=512 << 20).contains(&l.buffered_bytes)
+            && (1..=10000).contains(&l.auth_ms)
             && (1..=1000).contains(&l.queue_ms)
             && (1..=30000).contains(&l.scan_ms)
             && (1..=3600).contains(&l.session_secs),
@@ -294,6 +309,24 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
     let mut cache_capacity = 0;
     let preview = cfg.isolation == Isolation::Preview;
     let mut slots = HashSet::new();
+    let reserved = cfg.tenant.iter().any(|t| t.reserve.is_some());
+    ensure!(
+        cfg.tenant.iter().all(|t| t.reserve.is_some() == reserved),
+        "reserve must cover every tenant or none"
+    );
+    ensure!(
+        reserved || preview || cfg.tenant.len() == 1,
+        "multiple tenants require reserve unless isolation = \"preview\""
+    );
+    if reserved && let Some(files) = getrlimit(Resource::Nofile).current {
+        // Each session may hold a client and an origin socket. Scans add two more.
+        // A lookup can outlive its session with a resolver socket.
+        let sockets = (2 * (l.connections + l.yara + l.clam) + l.dns) as u64 + 64;
+        ensure!(
+            sockets <= files,
+            "reservations need a file descriptor limit of at least {sockets}"
+        );
+    }
     for t in cfg.tenant {
         let digest = decode(&t.token_sha256).context("expected SHA-256 token digest")?;
         ensure!(
@@ -412,7 +445,31 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
                     .then(|| Verdicts::new(r.cache_entries, r.cache_max_bytes.unwrap_or(1024))),
             });
         }
+        let holds = routes
+            .iter()
+            .any(|r| matches!(r.class, Class::C | Class::D));
+        let needs_av = routes.iter().any(|r| r.class == Class::D);
+        // A supervised slot runs one object at a time.
+        let fits = |av, n: usize| if supervised(av) { n == 1 } else { n >= 1 };
+        let size = if let Some(r) = t.reserve {
+            ensure!(
+                r.within(&Reserve::global(l)),
+                "tenant reservations exceed global limits"
+            );
+            ensure!(
+                [r.connections, r.requests, r.dns].iter().all(|n| *n > 0)
+                    && (r.handshakes > 0 || routes.iter().all(|r| r.tls.is_none()))
+                    && (!holds || (r.buffered_bytes >= l.body_bytes && r.waiters > 0))
+                    && (!holds || rules.is_none() || fits(false, r.yara))
+                    && (!needs_av || fits(true, r.clam)),
+                "reserve cannot serve one maximum object on every route"
+            );
+            r
+        } else {
+            Reserve::global(l)
+        };
         tenants.push(Tenant {
+            quota: Arc::new(Quota::new(size)),
             name: t.name,
             digest,
             routes,
@@ -427,6 +484,7 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
         retired: tokio::sync::watch::channel(false).0,
         listen: cfg.listen,
         isolation: cfg.isolation,
+        reserved,
         limits: cfg.limits,
         tenants,
         version: format!("{:x}", Sha256::digest(raw.as_bytes())),
@@ -531,8 +589,8 @@ fn resolve(host: &str, port: u16) -> Result<SocketAddr> {
     }
     checked_addresses((format!("{host}."), port).to_socket_addrs()?)
 }
-pub async fn dial(route: &Route, dns: &Arc<Semaphore>) -> Result<TcpStream> {
-    let permit = dns.clone().try_acquire_owned().map_err(|_| Failure(503))?;
+/// The lookup keeps its permits even if the caller gives up on it.
+pub async fn dial(route: &Route, permit: Permits) -> Result<TcpStream> {
     let (host, port) = (route.host.clone(), route.port);
     let addr = timeout(
         Duration::from_secs(3),
@@ -549,6 +607,35 @@ pub async fn dial(route: &Route, dns: &Arc<Semaphore>) -> Result<TcpStream> {
         .map_err(|_| Failure(504))??;
     s.set_nodelay(true)?;
     Ok(s)
+}
+
+#[cfg(test)]
+impl Tenant {
+    pub fn fixture(name: &str, quota: Quota) -> Self {
+        Self {
+            name: name.into(),
+            digest: Sha256::digest(name).into(),
+            routes: vec![],
+            rules: None,
+            workers: None,
+            shared_clam: None,
+            quota: Arc::new(quota),
+        }
+    }
+}
+#[cfg(test)]
+impl Snapshot {
+    pub fn fixture(tenants: Vec<Tenant>, limits: Limits, isolation: Isolation) -> Self {
+        Self {
+            listen: ([127, 0, 0, 1], 0).into(),
+            isolation,
+            reserved: true,
+            limits,
+            tenants,
+            version: String::new(),
+            retired: tokio::sync::watch::channel(false).0,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod capacity;
 mod http;
 mod metrics;
 mod policy;
@@ -10,6 +11,7 @@ mod worker;
 static ALLOC: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
 use arc_swap::ArcSwap;
+use capacity::Ledger;
 use metrics::Metrics;
 use policy::Snapshot;
 use proxy::Server;
@@ -28,6 +30,7 @@ async fn reload(
     path: String,
     active: Arc<ArcSwap<Snapshot>>,
     server: Arc<Server>,
+    mut ledger: Ledger,
 ) -> anyhow::Result<()> {
     let mut previous: std::sync::Weak<Snapshot> = Default::default();
     while hup.recv().await.is_some() {
@@ -42,11 +45,17 @@ async fn reload(
         let file = path.clone();
         let candidate = tokio::task::spawn_blocking(move || policy::load(&file)).await;
         match candidate {
-            Ok(Ok(next))
+            Ok(Ok(mut next))
                 if next.listen == active.load().listen
                     && next.isolation == active.load().isolation
+                    && next.reserved == active.load().reserved
                     && next.limits == active.load().limits =>
             {
+                if let Err(reason) = ledger.bind(&mut next) {
+                    server.metrics.counts.reload_failed.fetch_add(1, Relaxed);
+                    server.metrics.event(format!("reload rejected {reason}"));
+                    continue;
+                }
                 let old = active.swap(Arc::new(next));
                 old.retired.send_replace(true);
                 previous = Arc::downgrade(&old);
@@ -93,7 +102,9 @@ async fn run() -> anyhow::Result<()> {
     let path = std::env::args()
         .nth(1)
         .ok_or_else(|| anyhow::anyhow!("usage: pylartes CONFIG.toml"))?;
-    let cfg = policy::load(&path)?;
+    let mut cfg = policy::load(&path)?;
+    let mut ledger = Ledger::default();
+    ledger.bind(&mut cfg)?;
     let socket = if cfg.listen.is_ipv4() {
         tokio::net::TcpSocket::new_v4()?
     } else {
@@ -105,11 +116,10 @@ async fn run() -> anyhow::Result<()> {
     let hup = signal(SignalKind::hangup())?;
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let max = cfg.limits.connections;
     let age = Duration::from_secs(cfg.limits.session_secs);
-    let server = Arc::new(Server::new(&cfg.limits, Metrics::start()));
+    let server = Arc::new(Server::new(&cfg, Metrics::start()));
     let active = Arc::new(ArcSwap::from_pointee(cfg));
-    let mut reload = tokio::spawn(reload(hup, path, active.clone(), server.clone()));
+    let mut reload = tokio::spawn(reload(hup, path, active.clone(), server.clone(), ledger));
     let mut tasks = JoinSet::new();
     let mut report = tokio::time::interval(Duration::from_secs(5));
     eprintln!(
@@ -130,7 +140,9 @@ async fn run() -> anyhow::Result<()> {
                 server.metrics.event(format!("sample {}",serde_json::json!({
                     "counts": &*server.metrics.counts, "allocations":alloc,
                     "bounds_us": metrics::BOUNDS_US,
-                    "gauges": server.gauges(&active.load().limits,tasks.len()),
+                    "gauges": server.gauges(tasks.len()),
+                    "global": server.ceiling(),
+                    "tenants": active.load().tenants.iter().map(|t| t.quota.json(&t.name)).collect::<Vec<_>>(),
                 })));
             },
             _=interrupt.recv()=>break,
@@ -144,15 +156,15 @@ async fn run() -> anyhow::Result<()> {
                     Ok(pair)=>pair,
                     Err(_)=>{tokio::time::sleep(Duration::from_millis(50)).await;continue;}
                 };
-                if tasks.len()>=max {
+                let Ok(probation)=server.unauthenticated.enter(1) else {
                     server.metrics.counts.shed.fetch_add(1,Relaxed);
                     continue;
-                }
+                };
                 let server=server.clone();
                 let cfg=active.load_full();
                 server.metrics.counts.accepted.fetch_add(1,Relaxed);
                 tasks.spawn(async move{
-                    if timeout(age,server.serve(&cfg,stream)).await.is_err(){
+                    if timeout(age,server.serve(&cfg,stream,probation)).await.is_err(){
                         server.metrics.counts.expired.fetch_add(1,Relaxed);
                     }
                 });

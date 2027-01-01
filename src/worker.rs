@@ -1,5 +1,6 @@
 //! One supervisor per tenant, generation and engine. No proxy secrets in the slot.
 use crate::{
+    capacity::Permits,
     http::{Failure, Result},
     policy::{Clam, identifier},
     scan::{self, Literal},
@@ -22,7 +23,6 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
-    sync::OwnedSemaphorePermit,
     time::{sleep, timeout},
 };
 
@@ -50,7 +50,7 @@ fn binding(name: &str, generation: &str, rules: &[Literal], clam: Option<&Clam>)
 /// until that close. A stuck supervisor therefore stays quarantined.
 struct Lease {
     stream: Option<UnixStream>,
-    permit: Option<OwnedSemaphorePermit>,
+    permit: Option<Permits>,
 }
 impl Drop for Lease {
     fn drop(&mut self) {
@@ -117,7 +117,7 @@ impl Workers {
         av: bool,
         data: &[u8],
         limit: Duration,
-        permit: OwnedSemaphorePermit,
+        permit: Permits,
     ) -> Result<()> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let (path, key) = if av {

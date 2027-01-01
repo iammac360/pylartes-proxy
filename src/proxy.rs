@@ -1,27 +1,33 @@
 use crate::{
+    capacity::{self, Gate, Permits, Quota, Reserve},
     http::{self, Failure, Form, Request, Result},
     metrics::Metrics,
-    policy::{self, Limits, Protocol, Route, Snapshot, Tenant, Tls},
+    policy::{self, Protocol, Route, Snapshot, Tenant, Tls},
     scan::{Context, Pipeline},
 };
-use std::{
-    sync::{Arc, atomic::Ordering::Relaxed},
-    time::Duration,
-};
+use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     net::TcpStream,
-    sync::Semaphore,
+    sync::OwnedSemaphorePermit,
     time::timeout,
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector, rustls::pki_types::ServerName};
 
 pub struct Server {
     pub metrics: Metrics,
-    requests: Semaphore,
-    dns: Arc<Semaphore>,
-    handshakes: Semaphore,
+    /// Sockets without a tenant. Under reservations an authenticated session
+    /// leaves this budget, otherwise it is the ceiling for every session.
+    pub unauthenticated: Gate,
+    reserved: bool,
+    global: Quota,
     pipeline: Pipeline,
+}
+/// Socket ownership, kept until the last byte or error is written.
+struct Admission {
+    // Drops first. A socket admitted in its place must find the tenant's unit free.
+    tenant: Option<Permits>,
+    probation: Option<OwnedSemaphorePermit>,
 }
 struct Session<'a> {
     cfg: &'a Snapshot,
@@ -35,36 +41,52 @@ struct Buffers {
     wire: Vec<u8>,
 }
 
-async fn read<R: AsyncRead + Unpin>(r: &mut BufReader<R>, buf: &mut Vec<u8>) -> Result<bool> {
-    timeout(Duration::from_secs(10), http::read_head(r, buf))
+async fn read<R: AsyncRead + Unpin>(
+    r: &mut BufReader<R>,
+    buf: &mut Vec<u8>,
+    limit: Duration,
+) -> Result<bool> {
+    timeout(limit, http::read_head(r, buf))
         .await
         .map_err(|_| Failure(408))?
 }
 
 impl Server {
-    pub fn new(l: &Limits, metrics: Metrics) -> Self {
+    pub fn new(cfg: &Snapshot, metrics: Metrics) -> Self {
+        let l = &cfg.limits;
         Self {
             metrics,
-            requests: Semaphore::new(l.requests),
-            dns: Arc::new(Semaphore::new(l.dns)),
-            handshakes: Semaphore::new(l.handshakes),
+            unauthenticated: Gate::new(if cfg.reserved {
+                l.unauthenticated
+            } else {
+                l.connections
+            }),
+            reserved: cfg.reserved,
+            global: Quota::new(Reserve::global(l)),
             pipeline: Pipeline::new(l),
         }
     }
-    pub fn gauges(&self, l: &Limits, active: usize) -> serde_json::Value {
-        let [yara, clam] = self.pipeline.gauges();
+    pub fn gauges(&self, active: usize) -> serde_json::Value {
+        let g = &self.global;
         serde_json::json!({
             "active_connections":active,
-            "in_flight":l.requests-self.requests.available_permits(),
-            "dns":l.dns-self.dns.available_permits(),
-            "handshakes":l.handshakes-self.handshakes.available_permits(),
-            "buffered_bytes":l.buffered_bytes-self.pipeline.available_bytes(),
-            "buffer_limit_bytes":l.buffered_bytes,
-            "yara_occupied":yara.0,
-            "yara_waiting":yara.1,
-            "clam_occupied":clam.0,
-            "clam_waiting":clam.1,
+            "in_flight":g.requests.used(),
+            "dns":g.dns.used(),
+            "handshakes":g.handshakes.used(),
+            "buffered_bytes":g.bytes.used(),
+            "buffer_limit_bytes":g.bytes.limit(),
+            "unauthenticated":self.unauthenticated.used(),
+            "yara_occupied":g.yara.active.used(),
+            "yara_waiting":g.yara.waiting.used(),
+            "clam_occupied":g.clam.active.used(),
+            "clam_waiting":g.clam.waiting.used(),
         })
+    }
+    /// Under reservations a refusal here means a broken guarantee.
+    pub fn ceiling(&self) -> serde_json::Value {
+        let mut row = self.global.json("global");
+        row["unauthenticated"] = self.unauthenticated.json();
+        row
     }
     async fn finish<W: AsyncWrite + Unpin>(&self, client: &mut W, result: Result<()>) {
         let Err(Failure(code)) = result else {
@@ -91,29 +113,53 @@ impl Server {
             .await;
         }
     }
-    pub async fn serve(&self, cfg: &Snapshot, stream: TcpStream) {
+    pub async fn serve(&self, cfg: &Snapshot, stream: TcpStream, probation: OwnedSemaphorePermit) {
         if stream.set_nodelay(true).is_err() {
             return;
         }
         let mut client = BufReader::new(stream);
-        let result = self.start(cfg, &mut client).await;
+        let mut admission = Admission {
+            probation: Some(probation),
+            tenant: None,
+        };
+        let result = self.start(cfg, &mut client, &mut admission).await;
         self.finish(&mut client, result).await;
     }
-    async fn start(&self, cfg: &Snapshot, client: &mut BufReader<TcpStream>) -> Result<()> {
+    fn request(&self, tenant: &Tenant) -> Result<Permits> {
+        let permits = capacity::admit(&tenant.quota.requests, &self.global.requests, 1)?;
+        tenant.quota.admitted.fetch_add(1, Relaxed);
+        self.global.admitted.fetch_add(1, Relaxed);
+        Ok(permits)
+    }
+    async fn start(
+        &self,
+        cfg: &Snapshot,
+        client: &mut BufReader<TcpStream>,
+        admission: &mut Admission,
+    ) -> Result<()> {
         let mut buf = Buffers::default();
         let ready = tokio::select! {
             biased;
             _=cfg.revoked()=>return Ok(()),
-            ready=read(client,&mut buf.request)=>ready?,
+            ready=read(client,&mut buf.request,Duration::from_millis(cfg.limits.auth_ms))=>ready?,
         };
         if !ready || *cfg.retired.borrow() {
             return Ok(());
         }
-        let permit = self.requests.try_acquire().map_err(|_| Failure(503))?;
         let req = http::request(&buf.request, Form::Proxy, &mut buf.wire)?;
         let policy_timer = self.metrics.counts.policy.timer();
         let (tenant, route) = cfg.select(&req)?;
         drop(policy_timer);
+        // Identity is server-bound from here. Nothing earlier charges a tenant.
+        admission.tenant = Some(capacity::admit(
+            &tenant.quota.connections,
+            &self.global.connections,
+            1,
+        )?);
+        if self.reserved {
+            admission.probation = None;
+        }
+        let permit = self.request(tenant)?;
         let session = Session { cfg, tenant, route };
         self.metrics.event(format!(
             "route tenant={} class={:?} protocol={:?} version={}",
@@ -122,7 +168,11 @@ impl Server {
         if req.body.length > cfg.limits.body_bytes {
             return Err(Failure(413));
         }
-        let mut upstream = policy::dial(route, &self.dns).await?;
+        let mut upstream = policy::dial(
+            route,
+            capacity::admit(&tenant.quota.dns, &self.global.dns, 1)?,
+        )
+        .await?;
         if *cfg.retired.borrow() {
             return Err(Failure(403));
         }
@@ -146,7 +196,7 @@ impl Server {
         }
         const OK: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
         if let Some(tls) = &route.tls {
-            let slot = self.handshakes.try_acquire().map_err(|_| Failure(503))?;
+            let slot = capacity::admit(&tenant.quota.handshakes, &self.global.handshakes, 1)?;
             tls.validate_leaf(&route.host).map_err(|_| Failure(502))?;
             let name = ServerName::try_from(route.host.clone()).map_err(|_| Failure(502))?;
             let handshake = self.metrics.counts.tls_upstream.timer();
@@ -196,6 +246,8 @@ impl Server {
                 result = tokio::io::copy_bidirectional_with_sizes(client, &mut upstream, 8 * 1024, 32 * 1024)=>{result.map_err(|_|Failure(0))?;}
             }
             self.metrics.counts.completed.fetch_add(1, Relaxed);
+            tenant.quota.completed.fetch_add(1, Relaxed);
+            self.global.completed.fetch_add(1, Relaxed);
         }
         Ok(())
     }
@@ -246,12 +298,12 @@ impl Server {
                     Ok(bytes) if !bytes.is_empty()=>Err(Failure(0)),
                     _=>Ok(()),
                 },
-                ready=read(client,&mut buf.request)=>ready?,
+                ready=read(client,&mut buf.request,Duration::from_secs(10))=>ready?,
             };
             if !ready || *s.cfg.retired.borrow() {
                 break;
             }
-            let _permit = self.requests.try_acquire().map_err(|_| Failure(503))?;
+            let _permit = self.request(s.tenant)?;
             let req = http::request(&buf.request, form, &mut buf.wire)?;
             let policy_timer = self.metrics.counts.policy.timer();
             if form == Form::Proxy {
@@ -284,6 +336,7 @@ impl Server {
     ) -> Result<bool> {
         let _timer = self.metrics.counts.exchange.timer();
         let ctx = Context {
+            global: &self.global,
             tenant: s.tenant,
             route: s.route,
             metrics: &self.metrics,
@@ -312,6 +365,8 @@ impl Server {
                 .transfer(&ctx, &res.body, wire, origin, client)
                 .await?;
             self.metrics.counts.completed.fetch_add(1, Relaxed);
+            s.tenant.quota.completed.fetch_add(1, Relaxed);
+            self.global.completed.fetch_add(1, Relaxed);
             if res.status >= 500 {
                 self.metrics
                     .event(format!("upstream status={}", res.status));
