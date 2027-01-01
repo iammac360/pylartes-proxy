@@ -2,6 +2,7 @@
 //! policy snapshots. A new credential, rule set or generation grants no capacity.
 use crate::{
     http::{Failure, Result},
+    metrics::Histogram,
     policy::{Limits, Snapshot},
 };
 use anyhow::ensure;
@@ -84,6 +85,9 @@ pub struct Gate {
     permits: Arc<Semaphore>,
     limit: usize,
     refused: AtomicU64,
+    /// Admissions denied at this level or by its counterpart. On the global gate
+    /// this totals all tenants and survives their removal.
+    denied: AtomicU64,
 }
 impl Gate {
     pub fn new(limit: usize) -> Self {
@@ -91,6 +95,7 @@ impl Gate {
             permits: Arc::new(Semaphore::new(limit)),
             limit,
             refused: AtomicU64::new(0),
+            denied: AtomicU64::new(0),
         }
     }
     pub fn limit(&self) -> usize {
@@ -113,13 +118,25 @@ impl Gate {
             "used": self.used(), "limit": self.limit, "refused": self.refused.load(Relaxed),
         })
     }
+    /// For gates entered through `admit`, the only place that counts denials.
+    fn admission(&self) -> serde_json::Value {
+        let mut row = self.json();
+        row["denied"] = self.denied.load(Relaxed).into();
+        row
+    }
 }
 /// Never blocks. A refusal by either side leaves both unchanged.
 pub fn admit(tenant: &Gate, global: &Gate, n: usize) -> Result<Permits> {
-    let own = tenant.enter(n)?;
-    Ok(Permits {
-        _global: global.enter(n)?,
-        _tenant: own,
+    let both = || {
+        let own = tenant.enter(n)?;
+        Ok(Permits {
+            _global: global.enter(n)?,
+            _tenant: own,
+        })
+    };
+    both().inspect_err(|_| {
+        tenant.denied.fetch_add(1, Relaxed);
+        global.denied.fetch_add(1, Relaxed);
     })
 }
 
@@ -127,6 +144,8 @@ pub struct Pool {
     pub active: Gate,
     pub waiting: Gate,
     expired: AtomicU64,
+    /// Time spent queued, also when the waiter expires or is cancelled.
+    wait: Histogram,
 }
 impl Pool {
     fn new(active: usize, waiting: usize) -> Self {
@@ -134,6 +153,7 @@ impl Pool {
             active: Gate::new(active),
             waiting: Gate::new(waiting),
             expired: AtomicU64::new(0),
+            wait: Histogram::default(),
         }
     }
     /// Bounded FIFO within the tenant. Dropping the future leaves the queue.
@@ -147,6 +167,7 @@ impl Pool {
             });
         }
         let _queued = admit(&self.waiting, &global.waiting, 1)?;
+        let _waited = (self.wait.timer(), global.wait.timer());
         timeout(budget, async {
             let own = self.active.permits.clone().acquire_owned().await?;
             // Reservations leave a free unit here, so a wait counts as a refusal.
@@ -169,8 +190,8 @@ impl Pool {
     }
     fn json(&self) -> serde_json::Value {
         serde_json::json!({
-            "active": self.active.json(), "waiting": self.waiting.json(),
-            "expired": self.expired.load(Relaxed),
+            "active": self.active.json(), "waiting": self.waiting.admission(),
+            "expired": self.expired.load(Relaxed), "wait": self.wait,
         })
     }
 }
@@ -186,6 +207,8 @@ pub struct Quota {
     pub clam: Pool,
     pub admitted: AtomicU64,
     pub completed: AtomicU64,
+    /// Sessions of this tenant that ended in a denial or an error.
+    pub rejected: AtomicU64,
 }
 impl Quota {
     pub fn new(size: Reserve) -> Self {
@@ -200,6 +223,7 @@ impl Quota {
             clam: Pool::new(size.clam, size.waiters),
             admitted: AtomicU64::new(0),
             completed: AtomicU64::new(0),
+            rejected: AtomicU64::new(0),
         }
     }
     fn idle(&self) -> bool {
@@ -221,11 +245,12 @@ impl Quota {
             "name": name,
             "admitted": self.admitted.load(Relaxed),
             "completed": self.completed.load(Relaxed),
-            "connections": self.connections.json(),
-            "requests": self.requests.json(),
-            "dns": self.dns.json(),
-            "handshakes": self.handshakes.json(),
-            "buffered_bytes": self.bytes.json(),
+            "rejected": self.rejected.load(Relaxed),
+            "connections": self.connections.admission(),
+            "requests": self.requests.admission(),
+            "dns": self.dns.admission(),
+            "handshakes": self.handshakes.admission(),
+            "buffered_bytes": self.bytes.admission(),
             "yara": self.yara.json(),
             "clam": self.clam.json(),
         })

@@ -17,7 +17,10 @@ import time
 import unittest
 from pathlib import Path
 
-from workers import BIN, FILES, PDF, Lab, Slot, sample, wait_until
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
+from metrics import export
+from run import proc_stats
+from workers import BIN, FILES, PDF, Lab, Slot, observed, sample, wait_until
 from workers import stop as stop_process
 
 BODY = 2 << 20
@@ -94,14 +97,28 @@ def once(lab, name, path="/clean", data=PDF):
         return status
 
 
+def private_daemon(lab, slot):
+    """Reuse only the synthetic database. Each slot owns its own daemon."""
+    own = lab.tmp / f"{slot.name}.clamd.conf"
+    socket_path = f"{lab.tmp}/{slot.name}.clamd.sock"
+    text = (lab.tmp / "clamd.conf").read_text()
+    own.write_text(text.replace(lab.socket_path, socket_path))
+    text = slot.conf.read_text().replace(lab.socket_path, socket_path)
+    slot.conf.write_text(text.replace(f"{lab.tmp}/clamd.conf", str(own)))
+
+
 @contextlib.contextmanager
-def pair(limits=LIMITS, deadline=1500, names=(A, B)):
-    """One supervised YARA slot and half of every global limit per tenant."""
-    with Lab() as lab, contextlib.ExitStack() as stack:
-        slots = {n: Slot(lab, n, deadline=deadline) for n in names}
+def pair(limits=LIMITS, deadline=1500, names=(A, B), av=False):
+    """One supervised slot and half of every global limit per tenant."""
+    with Lab(av) as lab, contextlib.ExitStack() as stack:
+        slots = {n: Slot(lab, n, av=av, deadline=deadline) for n in names}
         config = lab.config(names, limits, "required")
+        if av:
+            stop_process(lab.daemon)
         for name, slot in slots.items():
-            config = reserve(slot.bind(config), name)
+            if av:
+                private_daemon(lab, slot)
+            config = reserve(slot.bind(config), name, yara=int(not av), clam=int(av))
             stack.enter_context(slot.running())
         lab.proc = stack.enter_context(lab.proxy(config))
         lab.active = config
@@ -340,6 +357,76 @@ class Tenants(unittest.TestCase):
                 wait_until(lambda: idle(lab), seconds=5)
                 self.assertEqual(once(lab, A), 200)
                 self.assertEqual(once(lab, A, "/yara"), 403)
+            # A vanished client is noticed at the deadline, like a timeout.
+            counts, held = observed(lab)
+            self.assertEqual(held, 0)
+            self.assertEqual(
+                [counts[k] for k in ("timeouts", "killed", "crashed", "recovery")],
+                [6, 6, 3, 9],
+            )
+            self.assertEqual(tenant(lab, A)["rejected"], 18)
+            self.assertEqual(tenant(lab, B)["rejected"], 0)
+
+    def test_denials_inside_inspected_tls_are_counted(self):
+        with Lab() as lab:
+            slot = Slot(lab, "tls_yara", deadline=1500)
+            config = slot.bind(lab.config(["tls_yara"], LIMITS, "required"))
+            with slot.running(), lab.proxy(config):
+                for _ in range(3):
+                    self.assertEqual(once(lab, "tls_yara"), 200)
+                self.assertEqual(tenant(lab, "tls_yara")["rejected"], 0)
+                for _ in range(3):
+                    self.assertEqual(once(lab, "tls_yara", "/yara"), 403)
+                self.assertEqual(tenant(lab, "tls_yara")["rejected"], 3)
+                self.assertEqual(sample(lab)["global"]["rejected"], 3)
+
+    def test_exported_metrics_total_tenants_without_naming_them(self):
+        with pair() as (lab, slots), contextlib.ExitStack() as stack:
+            lines = len(list(export(sample(lab))))
+            pool = stack.enter_context(concurrent.futures.ThreadPoolExecutor(2))
+            pid = slots[A].ready()
+            os.kill(pid, signal.SIGSTOP)
+            held = [pool.submit(once, lab, A)]
+            wait_until(lambda: used(tenant(lab, A))["yara_active"])
+            held.append(pool.submit(once, lab, A))
+            wait_until(lambda: used(tenant(lab, A))["yara_waiting"])
+            for _ in range(3):
+                self.assertEqual(once(lab, A), 503)
+            self.assertEqual(once(lab, B), 200)
+            self.assertEqual(held[1].result(5), 503)
+            self.assertEqual(held[0].result(5), 504)
+            slots[A].ready(pid)
+            for _ in range(HALF["connections"]):
+                client = stack.enter_context(lab.connect(A))
+                self.assertEqual(client.request()[0], 200)
+            self.assertEqual(once(lab, A), 503)
+            state = sample(lab)
+            text = "\n".join(export(state))
+            for line in (
+                'pylartes_queue_denied_total{engine="yara"} 3',
+                'pylartes_queue_expired_total{engine="yara"} 1',
+                'pylartes_queue_wait_seconds_count{engine="yara"} 1',
+                'pylartes_queue_denied_total{engine="clam"} 0',
+                'pylartes_admission_denied_total{resource="connections"} 1',
+                'pylartes_admission_tenants_at_limit{resource="connections"} 1',
+                "pylartes_yara_slot_killed_total 1",
+                "pylartes_unauthenticated_refused_total 0",
+            ):
+                self.assertIn(line + "\n", text)
+            row, (a, b) = state["global"], state["tenants"]
+            for key, unit in (
+                ("admitted", "requests"),
+                ("completed", "requests"),
+                ("rejected", "sessions"),
+            ):
+                self.assertEqual(row[key], a[key] + b[key])
+                self.assertIn(f"pylartes_{unit}_{key}_total {row[key]}\n", text)
+            # Same series under load. Tenant B's name is not also an engine name.
+            self.assertEqual(text.count("\n") + 1, lines)
+            self.assertNotIn(B, text)
+            self.assertFalse(any(t in text for t in lab.tokens.values()))
+            stack.close()
+            wait_until(lambda: idle(lab))
 
     def test_generations_share_one_reservation(self):
         with pair() as (lab, slots):
@@ -397,18 +484,12 @@ class Tenants(unittest.TestCase):
             contextlib.ExitStack() as stack,
             concurrent.futures.ThreadPoolExecutor(1) as pool,
         ):
-            # Reuse only the synthetic database. Each slot owns its own daemon.
             stop_process(lab.daemon)
             config = lab.config(names, LIMITS, "required")
             slots = {}
             for name in names:
                 slot = slots[name] = Slot(lab, name, av=True, deadline=1500)
-                own = lab.tmp / f"{name}.clamd.conf"
-                private = f"{lab.tmp}/{name}.clamd.sock"
-                text = (lab.tmp / "clamd.conf").read_text()
-                own.write_text(text.replace(lab.socket_path, private))
-                text = slot.conf.read_text().replace(lab.socket_path, private)
-                slot.conf.write_text(text.replace(f"{lab.tmp}/clamd.conf", str(own)))
+                private_daemon(lab, slot)
                 config = reserve(
                     slot.bind(config), name, clam=1, yara=int(name == "both")
                 )
@@ -439,8 +520,10 @@ class Tenants(unittest.TestCase):
             wait_until(lambda: idle(lab), seconds=3)
 
 
-def soak(seconds):
+def soak(seconds, av):
     """Asymmetric saturation. The steady tenant must never be refused."""
+    noisy_tenant, quiet = ("av", "av_unknown") if av else (A, B)
+    hit, engine = ("/virus", "clam") if av else ("/yara", "yara")
     rng = random.Random(14)
     stop = threading.Event()
     gate = threading.Lock()
@@ -453,20 +536,20 @@ def soak(seconds):
         local = random.Random(seed)
         while not stop.is_set():
             try:
-                with lab.connect(A) as client:
+                with lab.connect(noisy_tenant) as client:
                     kind = local.randrange(4)
                     if kind == 0:
-                        client.sock.sendall(head(lab, A, BODY) + PDF)
+                        client.sock.sendall(head(lab, noisy_tenant, BODY) + PDF)
                         stop.wait(local.random())
                         record("abandoned")
                     elif kind == 1:
-                        client.sock.sendall(head(lab, A, len(PDF)) + PDF)
+                        client.sock.sendall(head(lab, noisy_tenant, len(PDF)) + PDF)
                         record("disconnected")
                     else:
-                        path = "/yara" if kind == 2 else "/clean"
+                        path = hit if kind == 2 else "/clean"
                         status, body = client.request(path, data=PDF)
                         assert (status == 200) == bool(body)
-                        assert (path, status) != ("/yara", 200), "malware released"
+                        assert (path, status) != (hit, 200), "malware released"
                         record(status)
             except (OSError, http.client.HTTPException):
                 record("closed")
@@ -475,9 +558,9 @@ def soak(seconds):
         turn = 0
         while not stop.is_set():
             with gate:
-                path, want = ("/yara", 403) if turn % 10 == 9 else ("/clean", 200)
+                path, want = (hit, 403) if turn % 10 == 9 else ("/clean", 200)
                 start = time.monotonic()
-                status = once(lab, B, path)
+                status = once(lab, quiet, path)
                 latencies.append(time.monotonic() - start)
                 assert status == want, (status, path, turn)
             turn += 1
@@ -494,7 +577,7 @@ def soak(seconds):
     limits = limits.replace("connections=40", "connections=48")
     limits = limits.replace("unauthenticated=8", "unauthenticated=16")
     with (
-        pair(limits, deadline=300) as (lab, slots),
+        pair(limits, 300, (noisy_tenant, quiet), av) as (lab, slots),
         concurrent.futures.ThreadPoolExecutor(13) as pool,
     ):
         lab.origin.record = False
@@ -522,13 +605,14 @@ def soak(seconds):
                 memory.append(
                     {
                         "proxy": rss(lab.proc.pid),
-                        A: rss(slots[A].proc.pid),
-                        B: rss(slots[B].proc.pid),
+                        noisy_tenant: rss(slots[noisy_tenant].proc.pid),
+                        quiet: rss(slots[quiet].proc.pid),
+                        "quiet_worker": rss(slots[quiet].ready()),
                     }
                 )
                 if rng.random() < 0.3:
                     with contextlib.suppress(ProcessLookupError):
-                        os.kill(slots[A].ready(), signal.SIGSTOP)
+                        os.kill(slots[noisy_tenant].ready(), signal.SIGSTOP)
                         stalls += 1
                 if rng.random() < 0.05:
                     # No steady request is in flight, so retirement cannot close it.
@@ -547,19 +631,32 @@ def soak(seconds):
         settled_rss = rss(lab.proc.pid)
         state = sample(lab)
         final = {t["name"]: t for t in state["tenants"]}
+        observations, held = observed(lab, engine)
+        assert held == 0
+        # Nothing in this load may end a slot without the supervisor's report.
+        assert observations["killed"] >= stalls // 2, observations
+        cpu = proc_stats(lab.proc)["cpu_ns"] / 1e9
         assert state["global"]["unauthenticated"]["refused"] == 0, state["global"]
-        assert once(lab, B) == 200
+        assert once(lab, quiet) == 200
         # The last stall may have left a stopped child that nothing has used yet.
-        wait_until(lambda: once(lab, A) == 200, seconds=10)
+        wait_until(lambda: once(lab, noisy_tenant) == 200, seconds=10)
         log = lab.log.read_text()
     refused = {
         k: v["refused"]
-        for k, v in final[B].items()
+        for k, v in final[quiet].items()
         if isinstance(v, dict) and "refused" in v
     }
     assert not any(refused.values()), refused
-    assert final[B]["yara"]["expired"] == final[B]["yara"]["waiting"]["refused"] == 0
-    assert final[A]["yara"]["expired"] + final[A]["yara"]["waiting"]["refused"] > 0
+    assert (
+        final[quiet][engine]["expired"]
+        == final[quiet][engine]["waiting"]["refused"]
+        == 0
+    )
+    assert (
+        final[noisy_tenant][engine]["expired"]
+        + final[noisy_tenant][engine]["waiting"]["refused"]
+        > 0
+    )
     settled = memory[len(memory) // 4 :]
     half = len(settled) // 2
     growth = {
@@ -571,7 +668,12 @@ def soak(seconds):
     print(
         json.dumps(
             {
+                "engine": engine,
                 "seconds": seconds,
+                "proxy_cpu_seconds": round(cpu, 1),
+                "slot": observations,
+                "slot_recovery": state["counts"][f"{engine}_recovery"],
+                "bounds_us": state["bounds_us"],
                 "steady_requests": len(latencies),
                 "steady_ms": {
                     q: round(latencies[int(len(latencies) * q / 100)] * 1000, 3)
@@ -600,6 +702,6 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("tests require assertions")
     if sys.argv[1:2] == ["--soak"]:
-        soak(int(sys.argv[2]))
+        soak(int(sys.argv[2]), "--clamd" in sys.argv)
     else:
         unittest.main(argv=sys.argv[:1], verbosity=2)

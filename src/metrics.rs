@@ -25,6 +25,9 @@ pub struct Counters {
     pub yara_failed: AtomicU64,
     pub clam_failed: AtomicU64,
     pub scan_timeout: AtomicU64,
+    pub auth_timeout: AtomicU64,
+    pub yara_slot: Slot,
+    pub clam_slot: Slot,
     pub policy: Histogram,
     pub exchange: Histogram,
     pub tls_upstream: Histogram,
@@ -33,6 +36,49 @@ pub struct Counters {
     pub yara_service: Histogram,
     pub clam_queue: Histogram,
     pub clam_service: Histogram,
+    /// From the end of a request to the release of its overdue slot.
+    pub yara_release: Histogram,
+    pub clam_release: Histogram,
+    /// From a slot failure to the next completed scan, including idle time.
+    pub yara_recovery: Histogram,
+    pub clam_recovery: Histogram,
+}
+impl Counters {
+    pub fn slot(&self, av: bool) -> (&Slot, &Histogram, &Histogram) {
+        if av {
+            (&self.clam_slot, &self.clam_release, &self.clam_recovery)
+        } else {
+            (&self.yara_slot, &self.yara_release, &self.yara_recovery)
+        }
+    }
+}
+/// A supervised slot as the proxy observes it. Its supervisor reports how work
+/// ended after reaping. These counters never influence a verdict.
+#[derive(Default, Debug, serde::Serialize)]
+pub struct Slot {
+    /// No ready listener, as during a start or restart.
+    pub unavailable: AtomicU64,
+    pub timeouts: AtomicU64,
+    /// Requests that ended before their slot was released.
+    pub overdue: AtomicU64,
+    pub killed: AtomicU64,
+    pub crashed: AtomicU64,
+    /// Closed without an outcome, as by a refused frame or a dead supervisor.
+    pub unreported: AtomicU64,
+    /// Overdue slots that still hold their permits. Exported as a gauge.
+    #[serde(skip)]
+    pub held: AtomicU64,
+}
+impl Slot {
+    pub fn ended(&self, status: Option<u16>) {
+        match status {
+            Some(504) => &self.killed,
+            Some(503) => &self.crashed,
+            None => &self.unreported,
+            Some(_) => return,
+        }
+        .fetch_add(1, Relaxed);
+    }
 }
 #[derive(Default, Debug, serde::Serialize)]
 pub struct Stage {

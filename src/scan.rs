@@ -261,7 +261,7 @@ impl Context<'_> {
         tokio::select! {
             biased;
             _=retired.wait_for(|v| *v)=>Err(Failure(403)),
-            result=workers.scan(av,data,deadline,permit)=>result,
+            result=workers.scan(av,data,deadline,permit,&self.metrics.counts)=>result,
         }
     }
 }

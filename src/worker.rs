@@ -2,6 +2,7 @@
 use crate::{
     capacity::Permits,
     http::{Failure, Result},
+    metrics::Counters,
     policy::{Clam, identifier},
     scan::{self, Literal},
 };
@@ -17,8 +18,11 @@ use std::{
         unix::{fs::PermissionsExt, net::UnixStream as Pair, process::CommandExt},
     },
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -39,6 +43,8 @@ pub struct Workers {
     endpoints: Endpoints,
     yara: [u8; 32],
     clam: [u8; 32],
+    /// First unresolved failure per engine, YARA first.
+    failed: Mutex<[Option<Instant>; 2]>,
 }
 fn binding(name: &str, generation: &str, rules: &[Literal], clam: Option<&Clam>) -> [u8; 32] {
     let material = serde_json::to_vec(&(name, generation, rules, clam.map(|c| &c.version)))
@@ -51,6 +57,24 @@ fn binding(name: &str, generation: &str, rules: &[Literal], clam: Option<&Clam>)
 struct Lease {
     stream: Option<UnixStream>,
     permit: Option<Permits>,
+    /// Kept here so that a report split by the deadline is still understood.
+    reply: Vec<u8>,
+    counts: Arc<Counters>,
+    av: bool,
+    id: u64,
+}
+/// Counts an overdue slot until its task ends, even if the runtime drops that task.
+struct Overdue(Arc<Counters>, bool, Instant);
+impl Drop for Overdue {
+    fn drop(&mut self) {
+        let (slot, release, _) = self.0.slot(self.1);
+        slot.held.fetch_sub(1, Relaxed);
+        release.observe(self.2.elapsed());
+    }
+}
+fn status(reply: &[u8], id: u64) -> Option<u16> {
+    (reply.len() == 10 && reply[..8] == id.to_be_bytes())
+        .then(|| u16::from_be_bytes([reply[8], reply[9]]))
 }
 impl Drop for Lease {
     fn drop(&mut self) {
@@ -58,11 +82,24 @@ impl Drop for Lease {
             return;
         };
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (counts, av, id) = (self.counts.clone(), self.av, self.id);
+            let slot = counts.slot(av).0;
+            slot.overdue.fetch_add(1, Relaxed);
+            slot.held.fetch_add(1, Relaxed);
+            let overdue = Overdue(counts, av, Instant::now());
+            let mut reply = std::mem::take(&mut self.reply);
             runtime.spawn(async move {
+                // Locals drop in reverse order. Report the slot before freeing it.
                 let _permit = permit;
+                let overdue = overdue;
                 let _ = stream.shutdown().await;
+                // Only an exact frame is an outcome. Drain anything longer.
                 let mut late = [0; 64];
-                while matches!(stream.read(&mut late).await, Ok(n) if n > 0) {}
+                while let Ok(n @ 1..) = stream.read(&mut late).await {
+                    let room = 11 - reply.len();
+                    reply.extend_from_slice(&late[..n.min(room)]);
+                }
+                overdue.0.slot(av).0.ended(status(&reply, id));
             });
         }
     }
@@ -101,6 +138,7 @@ impl Workers {
         Ok(Self {
             yara: binding(name, &e.generation, rules, None),
             clam: binding(name, &e.generation, &[], clam),
+            failed: Mutex::default(),
             endpoints: e,
         })
     }
@@ -118,6 +156,7 @@ impl Workers {
         data: &[u8],
         limit: Duration,
         permit: Permits,
+        counts: &Arc<Counters>,
     ) -> Result<()> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let (path, key) = if av {
@@ -126,14 +165,21 @@ impl Workers {
             (&self.endpoints.yara, self.yara)
         };
         let path = path.as_ref().ok_or(Failure(503))?;
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let id = NEXT.fetch_add(1, Relaxed);
         let end = now() + limit.as_nanos() as u64;
         let mut lease = Lease {
             stream: None,
             permit: Some(permit),
+            reply: Vec::with_capacity(11),
+            counts: counts.clone(),
+            av,
+            id,
         };
+        let (slot, _, recovery) = counts.slot(av);
         let exchange = async {
-            let stream = UnixStream::connect(path).await?;
+            let stream = UnixStream::connect(path).await.inspect_err(|_| {
+                slot.unavailable.fetch_add(1, Relaxed);
+            })?;
             let uid = self.endpoints.uid;
             ensure!(
                 stream.peer_cred()?.uid()
@@ -153,25 +199,43 @@ impl Workers {
             stream.read_exact(&mut ack).await?;
             ensure!(ack == key);
             stream.write_all(data).await?;
-            let mut response = Vec::new();
-            stream.take(11).read_to_end(&mut response).await?;
-            if response.len() < 11 {
+            let mut part = [0; 11];
+            while lease.reply.len() < 11 {
+                let room = 11 - lease.reply.len();
+                match stream.read(&mut part[..room]).await? {
+                    0 => break,
+                    n => lease.reply.extend_from_slice(&part[..n]),
+                }
+            }
+            let status = status(&lease.reply, id);
+            if lease.reply.len() < 11 {
                 // Supervisor closed its end. Nothing is left to drain.
                 lease.stream = None;
+                slot.ended(status);
             }
-            ensure!(response.len() == 10 && response[..8] == id.to_be_bytes());
-            Ok::<_, anyhow::Error>(u16::from_be_bytes([response[8], response[9]]))
+            status.context("invalid slot reply")
         };
         let outcome = timeout(limit, exchange).await;
-        if now() >= end {
-            return Err(Failure(504));
-        }
-        match outcome {
+        let verdict = match outcome {
+            _ if now() >= end => Err(Failure(504)),
             Ok(Ok(200)) => Ok(()),
             Ok(Ok(403)) => Err(Failure(403)),
             Err(_) | Ok(Ok(504)) => Err(Failure(504)),
             _ => Err(Failure(503)),
+        };
+        let mut failed = self.failed.lock().unwrap_or_else(|e| e.into_inner());
+        let failed = &mut failed[usize::from(av)];
+        if let Ok(()) | Err(Failure(403)) = verdict {
+            if let Some(since) = failed.take() {
+                recovery.observe(since.elapsed());
+            }
+        } else {
+            failed.get_or_insert_with(Instant::now);
+            if verdict == Err(Failure(504)) {
+                slot.timeouts.fetch_add(1, Relaxed);
+            }
         }
+        verdict
     }
 }
 
@@ -333,12 +397,25 @@ fn yara_worker() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[derive(PartialEq, Eq, Debug)]
+enum Phase {
+    /// The engine has not seen this frame.
+    Idle,
+    /// Expiry or cancellation from here on means a kill.
+    Running,
+    /// The engine failed on its own.
+    Crashed,
+}
+struct Progress {
+    id: u64,
+    phase: Phase,
+}
 async fn job(
     c: &Config,
     key: [u8; 32],
     engine: &mut Engine,
     s: &mut UnixStream,
-    dispatched: &mut bool,
+    progress: &mut Progress,
 ) -> anyhow::Result<()> {
     let mut header = [0; 52];
     timeout(Duration::from_secs(1), s.read_exact(&mut header)).await??;
@@ -347,23 +424,29 @@ async fn job(
     let id = fields.read_u64().await?;
     let deadline = fields.read_u64().await?;
     let n = fields.read_u32().await? as usize;
+    progress.id = id;
     let end = deadline.min(now() + c.scan_ms * 1_000_000);
     ensure!((1..=c.body_bytes).contains(&n) && end > now());
     let work = async {
         s.write_all(&key).await?;
         let mut body = vec![0; n];
         s.read_exact(&mut body).await?;
-        *dispatched = true;
+        progress.phase = Phase::Running;
         tokio::select! {
             biased;
             _=s.read_u8()=>anyhow::bail!("cancelled"),
             result=engine.run(c,id,&body)=>match result {
-                Ok(())=>Ok(200u16),Err(Failure(403))=>Ok(403),_=>anyhow::bail!("worker failed"),
+                Ok(())=>Ok(200u16),
+                Err(Failure(403))=>Ok(403),
+                _=>{progress.phase=Phase::Crashed;anyhow::bail!("worker failed")}
             }
         }
     };
     let status = timeout(Duration::from_nanos(end.saturating_sub(now())), work).await??;
-    ensure!(now() < end && engine.child.0.try_wait()?.is_none());
+    if engine.child.0.try_wait()?.is_some() {
+        progress.phase = Phase::Crashed;
+    }
+    ensure!(now() < end && progress.phase == Phase::Running);
     s.write_u64(id).await?;
     s.write_u16(status).await?;
     s.shutdown().await?;
@@ -422,25 +505,33 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
         loop {
             // A production signature database takes far longer to load than rules.
             let budget = Duration::from_secs(if c.clam.is_some() { 120 } else { 30 });
+            let started = Instant::now();
             let mut engine = timeout(budget, Engine::start(&c)).await??;
             // Listen only while ready. A caller must be refused at once during a cold
             // start instead of holding its scanner permit in an unread backlog.
             let listener = UnixListener::bind(&c.socket)?;
             fs::set_permissions(&c.socket, fs::Permissions::from_mode(0o660))?;
-            eprintln!("slot ready pid={}", engine.child.0.id());
+            eprintln!(
+                "slot ready pid={} startup_ms={}",
+                engine.child.0.id(),
+                started.elapsed().as_millis()
+            );
             loop {
                 let (mut stream, _) = listener.accept().await?;
                 if stream.peer_cred()?.uid() != c.proxy_uid {
                     continue;
                 }
-                let mut dispatched = false;
-                if job(&c, key, &mut engine, &mut stream, &mut dispatched)
+                let mut progress = Progress {
+                    id: 0,
+                    phase: Phase::Idle,
+                };
+                if job(&c, key, &mut engine, &mut stream, &mut progress)
                     .await
                     .is_err()
                 {
                     // An abandoned or mismatched frame never reached the engine.
                     // Keep a live idle child instead of paying for a cold start.
-                    if !dispatched && engine.child.0.try_wait()?.is_none() {
+                    if progress.phase == Phase::Idle && engine.child.0.try_wait()?.is_none() {
                         eprintln!("slot refused frame");
                         continue;
                     }
@@ -448,7 +539,18 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
                     drop(listener);
                     // Reap first. Closing the stream tells the proxy the slot is empty.
                     drop(engine);
-                    eprintln!("slot invalidated");
+                    let (code, reason) = match progress.phase {
+                        Phase::Running => (504, "killed"),
+                        _ => (503, "crashed"),
+                    };
+                    eprintln!("slot invalidated reason={reason}");
+                    // Telemetry for the proxy, which accepts only 200 as clean. The
+                    // reply fits any socket buffer, so a stalled peer cannot delay it.
+                    let _ = timeout(Duration::from_millis(100), async {
+                        stream.write_u64(progress.id).await?;
+                        stream.write_u16(code).await
+                    })
+                    .await;
                     drop(stream);
                     if !cfg!(feature = "loopback-lab") {
                         anyhow::bail!("restart slot unit")
@@ -513,13 +615,16 @@ mod tests {
         a.write_u64(1).await.unwrap();
         a.write_u64(0).await.unwrap();
         a.write_u32(10).await.unwrap();
-        let mut dispatched = false;
+        let mut progress = Progress {
+            id: 0,
+            phase: Phase::Idle,
+        };
         assert!(
-            job(&c, key, &mut engine, &mut b, &mut dispatched)
+            job(&c, key, &mut engine, &mut b, &mut progress)
                 .await
                 .is_err()
         );
-        assert!(!dispatched);
+        assert_eq!(progress.phase, Phase::Idle);
         drop(b);
         assert_eq!(a.read(&mut [0; 1]).await.unwrap(), 0);
     }

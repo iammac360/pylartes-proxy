@@ -5,7 +5,10 @@ use crate::{
     policy::{self, Protocol, Route, Snapshot, Tenant, Tls},
     scan::{Context, Pipeline},
 };
-use std::{sync::atomic::Ordering::Relaxed, time::Duration};
+use std::{
+    sync::{Arc, atomic::Ordering::Relaxed},
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     net::TcpStream,
@@ -28,6 +31,8 @@ struct Admission {
     // Drops first. A socket admitted in its place must find the tenant's unit free.
     tenant: Option<Permits>,
     probation: Option<OwnedSemaphorePermit>,
+    /// Set with the identity, so a denial counts for the right tenant.
+    quota: Option<Arc<Quota>>,
 }
 struct Session<'a> {
     cfg: &'a Snapshot,
@@ -80,6 +85,8 @@ impl Server {
             "yara_waiting":g.yara.waiting.used(),
             "clam_occupied":g.clam.active.used(),
             "clam_waiting":g.clam.waiting.used(),
+            "yara_overdue":self.metrics.counts.yara_slot.held.load(Relaxed),
+            "clam_overdue":self.metrics.counts.clam_slot.held.load(Relaxed),
         })
     }
     /// Under reservations a refusal here means a broken guarantee.
@@ -121,9 +128,19 @@ impl Server {
         let mut admission = Admission {
             probation: Some(probation),
             tenant: None,
+            quota: None,
         };
         let result = self.start(cfg, &mut client, &mut admission).await;
+        if let Some(quota) = &admission.quota {
+            self.ended(quota, &result);
+        }
         self.finish(&mut client, result).await;
+    }
+    fn ended(&self, quota: &Quota, result: &Result<()>) {
+        if result.is_err() {
+            quota.rejected.fetch_add(1, Relaxed);
+            self.global.rejected.fetch_add(1, Relaxed);
+        }
     }
     fn request(&self, tenant: &Tenant) -> Result<Permits> {
         let permits = capacity::admit(&tenant.quota.requests, &self.global.requests, 1)?;
@@ -141,7 +158,10 @@ impl Server {
         let ready = tokio::select! {
             biased;
             _=cfg.revoked()=>return Ok(()),
-            ready=read(client,&mut buf.request,Duration::from_millis(cfg.limits.auth_ms))=>ready?,
+            ready=read(client,&mut buf.request,Duration::from_millis(cfg.limits.auth_ms))=>
+                ready.inspect_err(|e| if e.0==408 {
+                    self.metrics.counts.auth_timeout.fetch_add(1,Relaxed);
+                })?,
         };
         if !ready || *cfg.retired.borrow() {
             return Ok(());
@@ -151,6 +171,7 @@ impl Server {
         let (tenant, route) = cfg.select(&req)?;
         drop(policy_timer);
         // Identity is server-bound from here. Nothing earlier charges a tenant.
+        admission.quota = Some(tenant.quota.clone());
         admission.tenant = Some(capacity::admit(
             &tenant.quota.connections,
             &self.global.connections,
@@ -227,6 +248,7 @@ impl Server {
                     &mut BufReader::with_capacity(16 * 1024, origin),
                 )
                 .await;
+            self.ended(&tenant.quota, &result);
             self.finish(&mut inner, result).await;
             let _ = inner.shutdown().await;
         } else {

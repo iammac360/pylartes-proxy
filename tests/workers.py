@@ -71,6 +71,17 @@ class Slot:
                 assert not self.socket.exists(), "listener leaked"
 
 
+def observed(lab, engine="yara"):
+    """Slot counters with the number of releases and recoveries."""
+    state = sample(lab)
+    counts = state["counts"]
+    return {k: v for k, v in counts[f"{engine}_slot"].items() if v} | {
+        k: n
+        for k in ("release", "recovery")
+        if (n := sum(counts[f"{engine}_{k}"]["bins"]))
+    }, state["gauges"][f"{engine}_overdue"]
+
+
 class Workers(unittest.TestCase):
     def attempt(self, lab, name, status):
         with lab.connect(name) as client:
@@ -108,6 +119,23 @@ class Workers(unittest.TestCase):
                         self.assertEqual(
                             client.request("/virus" if av else "/yara"), (403, b"")
                         )
+                counts, held = observed(lab, slot.engine)
+                # Both ends race at the deadline, so only some slots become overdue.
+                overdue = counts.pop("overdue", 0)
+                self.assertEqual(counts.pop("release", 0), overdue)
+                stops = failures.count(signal.SIGSTOP)
+                self.assertEqual(
+                    (counts, held),
+                    (
+                        {
+                            "timeouts": stops,
+                            "killed": stops,
+                            "crashed": len(failures) - stops,
+                            "recovery": len(failures),
+                        },
+                        0,
+                    ),
+                )
                 print(
                     name,
                     "recovered",
@@ -177,6 +205,44 @@ class Workers(unittest.TestCase):
             ):
                 self.attempt(lab, "yara", 503)
                 self.assertFalse(lab.origin.received)
+                wait_until(lambda: observed(lab)[1] == 0)
+                self.assertEqual(
+                    observed(lab)[0], {"overdue": 1, "unreported": 1, "release": 1}
+                )
+
+    def test_missing_listener_is_counted_until_recovery(self):
+        with Lab() as lab:
+            slot = Slot(lab, "yara")
+            config = slot.bind(lab.config(["yara"], isolation="required"))
+            with lab.proxy(config):
+                for _ in range(3):
+                    self.attempt(lab, "yara", 503)
+                self.assertEqual(observed(lab), ({"unavailable": 3}, 0))
+                self.assertFalse(lab.origin.received)
+                with slot.running():
+                    self.attempt(lab, "yara", 200)
+                    self.assertEqual(
+                        observed(lab), ({"unavailable": 3, "recovery": 1}, 0)
+                    )
+
+    def test_retired_scan_is_released_and_reported(self):
+        with Lab() as lab:
+            slot = Slot(lab, "yara", deadline=5000)
+            config = slot.bind(lab.config(["yara"], "scan_ms=5000", "required"))
+            with slot.running(), lab.proxy(config) as proxy:
+                pid = slot.ready()
+                os.kill(pid, signal.SIGSTOP)
+                with lab.connect("yara") as client:
+                    self.upload(lab, client, len(PDF))
+                    wait_until(lambda: sample(lab)["gauges"]["yara_occupied"])
+                    proxy.send_signal(signal.SIGHUP)
+                    self.assertIn(b" 403 ", client.sock.recv(256))
+                slot.ready(pid)
+                wait_until(lambda: observed(lab)[1] == 0, seconds=2)
+                self.assertEqual(
+                    observed(lab)[0], {"overdue": 1, "killed": 1, "release": 1}
+                )
+                self.assertFalse(lab.origin.received)
 
     def test_stale_and_extra_responses_never_authorize(self):
         with Lab() as lab, socket.socket(socket.AF_UNIX) as peer:
@@ -194,6 +260,9 @@ class Workers(unittest.TestCase):
                     ("truncated", 503),
                     ("old-binding", 503),
                     ("late", 504),
+                    ("killed", 504),
+                    ("crashed", 503),
+                    ("reported-then-held", 504),
                     ("valid", 200),
                 ):
                     self.assertFalse(lab.origin.received)
@@ -217,9 +286,14 @@ class Workers(unittest.TestCase):
                                     "extra": reply + b"x",
                                     "truncated": reply[:-1],
                                     "late": reply,
+                                    "killed": reply[:8] + (504).to_bytes(2),
+                                    "crashed": reply[:8] + (503).to_bytes(2),
+                                    "reported-then-held": reply[:8] + (504).to_bytes(2),
                                     "valid": reply,
                                 }[kind]
                             )
+                            if kind == "reported-then-held":
+                                pending.result(3)
                     if kind == "valid":
                         # The response body needs its own verdict.
                         with peer.accept()[0] as s, s.makefile("rb") as reader:
@@ -231,6 +305,21 @@ class Workers(unittest.TestCase):
                             s.sendall(frame[32:40] + bytes([0, 200]))
                     pending.result(3)
                 self.assertEqual(len(lab.origin.received), 1)
+                wait_until(lambda: observed(lab)[1] == 0)
+                self.assertEqual(
+                    observed(lab)[0],
+                    # A late clean reply is neither a kill nor a crash. The wrong ID,
+                    # extra byte, truncation and old binding report no outcome.
+                    {
+                        "timeouts": 3,
+                        "overdue": 4,
+                        "release": 4,
+                        "killed": 2,
+                        "crashed": 1,
+                        "unreported": 4,
+                        "recovery": 1,
+                    },
+                )
 
     def test_suspended_proxy_cannot_extend_lease(self):
         with Lab() as lab:
@@ -283,10 +372,13 @@ class Workers(unittest.TestCase):
                     for _ in range(3):
                         self.attempt(lab, "yara", 503)
                     self.assertEqual(occupied(), 1)
+                    self.assertEqual(observed(lab), ({"timeouts": 1, "overdue": 1}, 1))
                     self.assertEqual(sample(lab)["gauges"]["buffered_bytes"], 0)
                 finally:
                     slot.proc.send_signal(signal.SIGCONT)
                 wait_until(lambda: occupied() == 0, seconds=2)
+                self.assertEqual(observed(lab)[1], 0)
+                self.assertEqual(observed(lab)[0]["unreported"], 1)
                 self.assertFalse(lab.origin.received)
                 # The expired frame never reached the engine, so it stays warm.
                 self.assertEqual(slot.ready(), old)
@@ -371,8 +463,12 @@ class Workers(unittest.TestCase):
                             peer.shutdown(socket.SHUT_WR)
                         elif cause == "crash":
                             os.kill(pid, signal.SIGKILL)
-                        self.assertEqual(peer.recv(1), b"")
+                        first = peer.recv(1)
                         self.assertFalse(Path(f"/proc/{pid}").exists(), cause)
+                        with peer.makefile("rb") as rest:
+                            frame = first + rest.read()
+                        code = 503 if cause == "crash" else 504
+                        self.assertEqual(frame, struct.pack(">QH", 1, code), cause)
                     slot.ready(pid)
 
     def test_cold_start_refuses_without_holding_capacity(self):
