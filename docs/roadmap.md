@@ -68,8 +68,8 @@ Non-destructive release-engineering workstream running in parallel without block
 - **Dependencies:** Phase 1 (`Completed`); Phase 2 in-progress artifacts ([docs/phase2-results.md](phase2-results.md), [docs/security-audit.md](security-audit.md), [docs/performance-analysis.md](performance-analysis.md)).
 - **Implementation tasks:**
   - Extend the tested protocol transitions to full conformance coverage. The local suite now checks pipelined truncation, cancellation during inspected output, fatal TLS alerts and repeated valid and invalid trust rotations.
-  - Verify scanner slots under a live service manager with production signatures. Repeat the tenant soak with ClamAV on dedicated hosts.
-  - Execute live Linux Docker validation (`tests/container.sh`, Trivy scan, UID 65532 secret mounts/rotation).
+  - Verify scanner slots on the target system with production signatures. The live unit passed on a hosted runner. Run the [dedicated validation plan](dedicated-validation.md), including the 24-hour ClamAV soak.
+  - Extend live Linux Docker validation, which passed on a hosted runner, to mounted secret rotation and a ClamAV slot.
   - Repeat [the origin placement and daemon timing controls](performance-analysis.md) on dedicated hosts. Attribute remaining integrated AV and HTTP tails, probe socket demand and tunnel context switches before approving any regression.
   - Capture dedicated-hardware P50/P95/P99/P99.9 baselines (≥100,000 observations per gated p99.9 cell, 7 paired repetitions, open-loop + closed-loop mixes, allocation profiles).
 - **Acceptance criteria:**

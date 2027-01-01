@@ -2,7 +2,7 @@
 
 The [M0 exit register](m0-exit.md) records the subsequent 18-test security run, repeated real daemon stalls and recovery, two-tenant pressure, hosted protection checks and the remaining acceptance criteria. Earlier counts below describe their respective runs.
 
-**Pylartes remains an engineering preview. M0 is open.** Supervised scanner slots and tenant reservations were added on 2027-01-01 and passed their local tests. The [exit assessment](m0-exit.md#scanner-and-tenant-isolation--2027-01-01) holds that evidence. Sections below predate them. Live container and service validation, dedicated performance and hosted checks still prevent release sign-off.
+**Pylartes remains an engineering preview. M0 is open.** Supervised scanner slots and tenant reservations were added on 2027-01-01 and passed their local tests. The [exit assessment](m0-exit.md#scanner-and-tenant-isolation--2027-01-01) holds that evidence. Sections below predate them. Container, service and hosted checks [passed on `cf131fa`](m0-exit.md#hosted-run-on-cf131fa). Dedicated performance, production signatures, the target system and owner sign-off still prevent release.
 
 ## M0 evidence remediation
 

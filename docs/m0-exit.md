@@ -11,17 +11,17 @@ Status applies to the exact scope named. A passing fault test can demonstrate an
 | Local build and regression | Passed | Both formats, Clippy, Rust tests in default, all-feature and production builds, 18 security, 15 slot and 12 tenant tests, 15 egress checks on the production build | Maintainer must reproduce on the candidate SHA. Counts overlap between builds. |
 | Protocol coverage | Partial | h11 differential, negative transitions, 200,000 framing fuzz executions | Protocol owner to review conformance of all supported transitions and unsupported grammar. No claim of full HTTP/1.1 coverage. |
 | Mandatory inspection failure handling | Partial | Concurrent withheld verdicts, readiness stalls, unavailable daemon, interrupted upload, reload and recovery deny before release | Worker death, stalls, stale replies, PID and memory exhaustion now deny on the slot design. Production signatures and the deployed unit remain untested. |
-| Hard scanner termination | Partial | Implemented per [ADR 013](adr/013-bounded-scanner-workers.md). A stuck child is killed and reaped at its deadline before the proxy frees the permit. 100 kill and recovery cycles per engine and a disposable cgroup test passed. Kills, crashes and overdue slots are [counted](scanner-slots.md#telemetry) | Platform owner to verify the systemd unit with the production database on the target operating system. Security owner to sign off. |
-| Tenant fairness | Partial | Implemented as non-borrowing reservations per [ADR 014](adr/014-tenant-capacity.md). The other tenant kept its full reservation in every pressure test and in five 10-minute soaks, two with ClamAV | Repeat with a slow resolver on [dedicated hosts](dedicated-validation.md). Decide on [ADR 015](adr/015-pre-authentication-backpressure.md) and bound anonymous clients at ingress. Capacity owner to size reservations and sign off. |
-| Resource stability | Partial | Five 10-minute asymmetric soaks with rotation, stalls and cancellation held every cap and returned to idle. Proxy memory peaked at 65 MiB with YARA and 32 MiB with ClamAV. The second halves rose by 0 to 6 MiB, so no plateau is proven | Systems team to run the [24-hour soak](dedicated-validation.md#3-workloads) on dedicated hosts with production signatures. |
-| Container configuration | Partial | Pinned build/runtime bases, explicit UID/GID, script syntax and native denial probe checked | Validate deployed secret ownership, rotation, effective resource limits and redacted logs on Linux. |
-| Live container, Trivy and SBOM | Blocked | No reachable Linux engine here | Platform owner to retain successful Linux suite, scan reports and image-linked SBOM. |
+| Hard scanner termination | Partial | Implemented per [ADR 013](adr/013-bounded-scanner-workers.md). A stuck child is killed and reaped at its deadline before the proxy frees the permit. 100 kill and recovery cycles per engine, cgroup ceilings and the live systemd unit passed in [hosted runs](#hosted-run-on-cf131fa). Kills, crashes and overdue slots are [counted](scanner-slots.md#telemetry) | Platform owner to repeat `tests/slot_unit.py` on the target operating system with the production database and final limits. Security owner to sign off. |
+| Tenant fairness | Partial | Implemented as non-borrowing reservations per [ADR 014](adr/014-tenant-capacity.md). The other tenant kept its full reservation in every pressure test and in six soaks of 10 to 30 minutes, three with ClamAV | Repeat with a slow resolver on [dedicated hosts](dedicated-validation.md). Decide on [ADR 015](adr/015-pre-authentication-backpressure.md) and bound anonymous clients at ingress. Capacity owner to size reservations and sign off. |
+| Resource stability | Partial | Six asymmetric soaks with rotation, stalls and cancellation held every cap and returned to idle. The longest ran 30 minutes with ClamAV. Its proxy memory levelled off at 34 MiB for the last ten minutes | Systems team to run the [24-hour soak](dedicated-validation.md#3-workloads) on dedicated hosts with production signatures. |
+| Container configuration | Partial | Pinned bases, UID and GID, dropped capabilities, read-only root, memory, swap, PID and CPU limits, credential rotation and redacted logs checked at run time in [hosted runs](#hosted-run-on-cf131fa) | Repeat with the deployed secret mounts, rotation procedure, AV slot and network policy. |
+| Live container, Trivy and SBOM | Passed | Build, runtime suite, controlled DNS and TLS, slot recovery, Trivy for high and critical findings and an SBOM artifact on `cf131fa` in [hosted runs](#hosted-run-on-cf131fa) | Repeat on the release candidate and link the SBOM to its image digest. |
 | Evidence integrity | Passed | 31 benchmark and fixture tests on each interpreter, two v2 smoke matrices verified with checksums | Retain failed attempts as incomplete evidence. Never promote smoke output. |
 | Dedicated baseline and tail budgets | Blocked | Shared WSL2, no qualified runner or reviewed v2 baselines available. The [plan](dedicated-validation.md) is ready | Performance owner to capture matched baselines, scheduled arrivals, throughput, queue depth, confidence intervals and budgets under [the measurement contract](performance.md). |
 | Equivalent competitors | Blocked | Blood has isolated kernels only. [Peer templates](../bench/peers/README.md) remain unqualified. | Require equivalent independently verified deployments before any proxy ranking. |
 | Local supply chain | Passed | Both locked graphs audited and checked, local Gitleaks and workflow reference checks | Repeat against current advisories and exact candidate tree before handoff. |
 | Hosted protections | Partial | Active main rules, environment reviewers and token policy inspected read-only | Maintainer to decide on independent review requirements and require green container evidence before sign-off. |
-| Hosted checks on candidate | Blocked | No push or PR runs for the starting SHA. Changes remain local. | Authorized hosted execution on the exact SHA with required checks and container job green. |
+| Hosted checks on candidate | Passed | All required checks, container validation, CodeQL and the scanner service job passed on `cf131fa`, started by hand. See [hosted runs](#hosted-run-on-cf131fa) | Repeat on the final candidate. Dependency review only runs for pull requests. |
 | Candidate integrity and provenance | Not Assessed | Release workflow inspected. No candidate built or signed by GitHub. | Release owner to verify subject digest, source ref, workflow identity, SBOM contents and attestation against the downloaded artifact. |
 | Exit sign-off | Blocked | Mandatory controls and runtime evidence missing | Security and engineering owners must sign off the [audit](security-audit.md) and [results](phase2-results.md) after [M0 criteria](roadmap.md#m0--phase-2-completion-validated-security--performance-baseline) pass. |
 
@@ -62,11 +62,11 @@ Three consecutive real-scanner runs used ClamAV 1.5.5. Each paused only its own 
 
 ## Scanner and tenant isolation · 2027-01-01
 
-The owner approved both designs for M0 and ruled that shared clamd sockets stay available under `isolation = "preview"` only. Required isolation, the default, rejects them. Each part has its own local commit: `f96a548` for scanner slots and `3823168` for tenant reservations. Nothing was pushed. Hosted checks have not seen either.
+The owner approved both designs for M0 and ruled that shared clamd sockets stay available under `isolation = "preview"` only. Required isolation, the default, rejects them. Each part has its own local commit: `f96a548` for scanner slots and `3823168` for tenant reservations. Both were pushed later and passed the [hosted run](#hosted-run-on-cf131fa).
 
 | Finding | State | Basis |
 |---|---|---|
-| No independent termination boundary | Closed in code, open for release | Slots enforce the deadline by kill and reap. The live unit, its restart path and its resource limits are unverified |
+| No independent termination boundary | Closed in code, open for release | Slots enforce the deadline by kill and reap. The live unit passed on a disposable hosted runner with synthetic signatures, not on the target system |
 | One tenant can exhaust shared capacity | Closed in code after authentication, open for release | Reservations cover every admission resource. New connections share a small pre-authentication budget. CPU and bandwidth remain shared. No dedicated-host evidence |
 
 Reproduce after `cargo build --locked --release --features loopback-lab`, with clamd on PATH.
@@ -137,7 +137,7 @@ Three 10-minute soaks ran twelve abusive clients of tenant A beside one steady c
 | Proxy memory peak, change between halves | 64.8 MiB, +2.6 MiB | 26.1 MiB, +1.9 MiB | 32.1 MiB, +5.6 MiB |
 | Quiet worker memory peak, change between halves | 16.8 MiB, none | 21.8 MiB, none | 21.6 MiB, none |
 
-Proxy memory was still rising slowly when these runs ended. Allocator arenas may explain that, but ten minutes cannot rule out a slow leak. The 24-hour soak must settle it.
+Proxy memory was still rising slowly when these runs ended, so the corrected build ran again with ClamAV for 30 minutes. It served 143,682 steady requests without a refusal, killed 830 children and held nothing at the end. Mean memory over each five minutes was 20, 25, 29, 29, 34 and 34 MiB. That speaks against a steady leak but cannot exclude a slow one. The 24-hour soak must settle it.
 
 ### Review
 
@@ -165,9 +165,24 @@ The main ruleset requires four checks by name. Workflows run for pull requests, 
 
 A maintainer should consider requiring the scanner service and container checks. The container workflow uses path filters, so it cannot be required as it stands: a skipped workflow would block unrelated pull requests. Repository settings were not changed.
 
+### Hosted run on `cf131fa`
+
+Started by hand on 2027-01-01 for commit `cf131fae1d194a7d8b8b9a47b9256d89dfb558a0`. The CI and container jobs confirmed that commit before testing.
+
+| Workflow | Result |
+|---|---|
+| [Rust CI](https://github.com/iammac360/pylartes-proxy/actions/runs/53069201096) | Passed: 18 security, 15 slot and 12 tenant tests with ClamAV 1.5.5, both builds, 100 kill cycles per engine, cgroup ceilings, two 60-second soaks |
+| Same run, live systemd unit | Passed for YARA and ClamAV slots: account, capabilities, ceilings, file and network isolation, verdicts, peer checks, graceful stop. After a stall, crash or killed supervisor the slot served again within 3.6 s. An out-of-memory slot was denied, emptied and restarted |
+| [Security Checks](https://github.com/iammac360/pylartes-proxy/actions/runs/53069204832) | Passed: advisories, licenses, Gitleaks, CodeQL jobs. Dependency review and Scorecard do not run on a feature branch |
+| [Container Validation](https://github.com/iammac360/pylartes-proxy/actions/runs/53069208187) | Passed: 15 egress checks on the production image, clean and infected transfers through a slot container, recovery after a stopped and a killed worker, redacted logs, Trivy, SBOM |
+
+CodeQL raised one new alert, for a test client without an explicit minimum TLS version. The same alert already existed in another test. Both clients now set TLS 1.2. Product code had no alert.
+
+The tests used synthetic signatures on a shared GitHub runner with Ubuntu 24.04. They qualify neither the target operating system, nor production limits, nor performance. Logs expire, so the release owner must archive those of the final candidate.
+
 ## Container runbook
 
-Linux Docker was unavailable. `sh tests/container.sh` stopped at `docker version` with `docker: not found`. The WSL CLI symlink pointed to a missing Desktop integration binary, `/var/run/docker.sock` was absent and the Windows Docker client could not open `//./pipe/dockerDesktopLinuxEngine`. No image was built or started here.
+The container suite passed on a [hosted runner](#hosted-run-on-cf131fa). Linux Docker was unavailable locally. `sh tests/container.sh` stopped at `docker version` with `docker: not found`. The WSL CLI symlink pointed to a missing Desktop integration binary, `/var/run/docker.sock` was absent and the Windows Docker client could not open `//./pipe/dockerDesktopLinuxEngine`. No image was built or started on this machine.
 
 On a disposable **local Linux cgroup v2** engine with memory, swap, PID and CPU controllers, verify the selected Docker context and run:
 
@@ -180,7 +195,9 @@ sh tests/container.sh
 
 The script builds both stages. The validation image runs lab forwarding, TLS, scanner, reload and negative tests as UID 65532 without external networking. The separate runtime uses a read-only root, bounded tmpfs, 128 MiB memory with no swap, one CPU and 64 PIDs. Check PID 1 identity, effective/permitted/bounding capabilities, no-new-privileges, mount flags and cgroup files. The probe shares only the disposable loopback network, expects denial before DNS, rotates a private temporary digest by rename and HUP, checks old/new credentials, screens logs and requires SIGTERM exit zero and final counters. A native run of those probe and rotation fragments against the production-mode binary returned 403, 407 and 403 and passed the log and exit checks. That run used an ephemeral port and the host UID. It provides no Docker evidence.
 
-Still required on the **runtime** image: a read-only directory mount with owner-only UID 65532 files rotated by the fixture owner, mount failure and recovery, trusted and invalid TLS chains, clamd socket ownership and outage, and controlled egress/DNS checks. Use a private test resolver with no forwarding and an isolated network with no default external route. Route only an explicitly approved test origin address accepted by production policy within that network. Require denial for mixed or private answers. Never weaken address validation for the fixture. Capture memory and PID enforcement under load and termination, prohibit token, URL and payload disclosure, and run the existing container workflow scans and SBOM job. The image defines no HEALTHCHECK. A ready log indicates binding, not continuing scanner health. Exercise a known-denied probe and a mandatory inspection canary separately.
+The suite then runs the **runtime** image with a YARA slot on a network without an external route. A private resolver and origins test allowed, mixed and private answers, trusted and invalid TLS chains, and an unavailable slot. Never weaken address validation for the fixture.
+
+Still required on the **runtime** image: rotation of mounted owner-only secrets, mount failure and recovery, and a ClamAV slot with its socket ownership and outage. Capture memory and PID enforcement under load and termination, prohibit token, URL and payload disclosure, and run the existing container workflow scans and SBOM job. The image defines no HEALTHCHECK. A ready log indicates binding, not continuing scanner health. Exercise a known-denied probe and a mandatory inspection canary separately.
 
 ## Performance and parity
 
@@ -194,6 +211,6 @@ The Blood test driver compares five single-threaded native kernels against Rust 
 
 Read-only GitHub checks found a main PR rule with zero required approvals, deletion and force-update restrictions, and four required checks covering Rust correctness, feature/build compatibility, dependency audit and Gitleaks. Container validation, CodeQL and Scorecard are outside that required set. Default workflow permissions are read-only and SHA pinning is required. All 55 action references in five local workflows use full commit IDs. Both release and benchmark environments restrict deployment to main and require reviewers but allow self-review. These settings do not demonstrate independent approval.
 
-The release workflow checks the ref, manifest version, licenses, Rust tests and root dependency policy. It builds a production tarball, computes SHA-256, generates two SBOM formats from the workspace, requests OIDC build and SPDX attestations for the tarball and uploads a candidate bundle. Verify the SBOM describes shipped contents and independently check the tarball and attestations. A checksum beside its own archive cannot authenticate the source. No workflow was dispatched. No remote settings or published artifacts were changed.
+The release workflow checks the ref, manifest version, licenses, Rust tests and root dependency policy. It builds a production tarball, computes SHA-256, generates two SBOM formats from the workspace, requests OIDC build and SPDX attestations for the tarball and uploads a candidate bundle. Verify the SBOM describes shipped contents and independently check the tarball and attestations. A checksum beside its own archive cannot authenticate the source. No release or benchmark workflow was dispatched. No remote settings or published artifacts were changed.
 
 Benchmark artifact uploads normally skip a failed preceding step. A separate local patch requires the full default branch ref and retains failed benchmark output while preserving job failure. It is pending CI-owner review. It changes no active workflow or permission.

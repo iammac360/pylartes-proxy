@@ -32,5 +32,5 @@ once `0.1.0` is formally released.
 
 ### Pending Before Public Release
 - Private GitHub CI run (`check.yml`, `security.yml` including Gitleaks and `cargo-deny`, `container.yml`) on `main` (excluding local `refs/t3/*` checkpoints).
-- Live Docker container build, runtime, and Trivy scan execution on a Linux Docker host.
+- Container validation and the scanner service job passed on a feature branch. Repeat them on the release candidate.
 - Explicit owner approval to push `main` for private CI validation, flip `iammac360/pylartes-proxy` visibility to public, and publish releases.
