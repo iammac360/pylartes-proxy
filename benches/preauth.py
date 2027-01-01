@@ -1,5 +1,7 @@
 """Effect of silent sockets on new and established clients. Lab build only.
 
+Pass the number of `auth_waiters` to compare, by default 0 and 64.
+
 Silent clients reopen their socket as soon as the proxy closes it. Diagnostic only.
 """
 
@@ -11,12 +13,13 @@ import statistics
 import sys
 import threading
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from tenants import LIMITS, A, B, once, pair, sample
 
-BUDGET, TRIES = 32, 100
+BUDGET, TRIES = 32, 50
 
 
 def hold(port, stop):
@@ -38,9 +41,10 @@ def attempt(lab):
     return (time.monotonic() - start) * 1000 if served else None
 
 
-def measure(auth_ms, silent):
+def measure(waiters, auth_ms, silent):
     limits = LIMITS.replace("unauthenticated=8", f"unauthenticated={BUDGET}")
-    limits = limits.replace("connections=40", "connections=64")
+    limits = limits.replace("connections=40", f"connections={64 + waiters}")
+    limits += f"\nauth_waiters={waiters}"
     limits = limits.replace("auth_ms=1000", f"auth_ms={auth_ms}")
     with pair(limits) as (lab, _), lab.connect(B) as live:
         assert live.request()[0] == 200
@@ -57,7 +61,7 @@ def measure(auth_ms, silent):
             times.append(attempt(lab))
             established += live.request()[0] == 200
             time.sleep(0.01)
-        refused = sample(lab)["global"]["unauthenticated"]["refused"]
+        row = sample(lab)["global"]["unauthenticated"]
         stop.set()
         start = time.monotonic()
         while attempt(lab) is None:
@@ -67,17 +71,24 @@ def measure(auth_ms, silent):
             thread.join(3)
     served = [t for t in times if t is not None]
     return {
+        "auth_waiters": waiters,
         "auth_ms": auth_ms,
         "silent": silent,
         "new_ok": len(served),
         "tries": TRIES,
         "established_ok": established,
         "p50_ms": round(statistics.median(served), 1) if served else None,
-        "refused": refused,
+        "max_ms": round(max(served), 1) if served else None,
+        "refused": row["refused"],
+        "expired": row["expired"],
         "recovery_ms": round(recovery * 1000),
     }
 
 
 if __name__ == "__main__":
-    rows = [measure(a, n) for a in (1000, 250) for n in (0, 16, 31, 32, 40, 64)]
+    queues = [int(n) for n in sys.argv[1:]] or [0, 64]
+    held = (0, 31, 32, 64, 96, 128)
+    cases = [(q, a, n) for a in (1000, 250) for q in queues for n in held]
+    with ProcessPoolExecutor(6) as pool:
+        rows = list(pool.map(measure, *zip(*cases, strict=True)))
     print(json.dumps(rows, indent=1))

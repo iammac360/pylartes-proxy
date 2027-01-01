@@ -37,7 +37,7 @@ Use two tenants A and B unless stated, with approved synthetic files or a licens
 | Fairness | A at 200% of its reservation, B at 50% | B's latency and refusals with and without A |
 | Scanner faults | Kill, stall and out-of-memory in A's slot every 30 s | Terminations, recovery time, effect on B |
 | Archive load | Nested and large archives up to the configured limits, and beyond | Scan time, memory, limit alerts |
-| Connection pressure | Silent sockets below, at and above `unauthenticated` | Refusals and recovery before authentication |
+| Connection pressure | Silent sockets below, at and above `unauthenticated` and `unauthenticated + auth_waiters`, with and without the queue | Refusals, delay and recovery before authentication |
 | Slow name server | Answers delayed past the DNS timeout for A | Lookup permits held by A, effect on B |
 | ClamAV soak | 24 h at 70% of capacity with faults, token rotation and at least two database updates by slot replacement | Memory growth, leaks, drift |
 
@@ -58,7 +58,7 @@ Use two tenants A and B unless stated, with approved synthetic files or a licens
 | Worker terminations and restarts | `*_slot_killed`, `*_slot_crashed`, `NRestarts` |
 | Recovery time | `*_recovery` and the first successful scan seen by the client |
 | Tenant fairness | Per-tenant rows of the private sample, B's latency ratio with and without A |
-| Connection refusals | `pylartes_unauthenticated_refused_total` and client-side resets |
+| Connection refusals | `pylartes_unauthenticated_{refused,expired,queued}_total` and client-side resets |
 
 ## 5. Acceptance
 

@@ -31,10 +31,17 @@ def admission(sample):
     ):
         yield f"# TYPE pylartes_{unit}_{key}_total counter"
         yield f"pylartes_{unit}_{key}_total {total[key]}"
-    yield "# TYPE pylartes_unauthenticated_refused_total counter"
-    yield f"pylartes_unauthenticated_refused_total {total['unauthenticated']['refused']}"
-    yield "# TYPE pylartes_unauthenticated_limit gauge"
-    yield f"pylartes_unauthenticated_limit {total['unauthenticated']['limit']}"
+    # Current occupancy and queue length are already exported as gauges.
+    door = total["unauthenticated"]
+    for key in ("limit", "waiting_limit"):
+        yield f"# TYPE pylartes_unauthenticated_{key} gauge"
+        yield f"pylartes_unauthenticated_{key} {door[key]}"
+    for key in ("refused", "queued", "expired", "abandoned"):
+        yield f"# TYPE pylartes_unauthenticated_{key}_total counter"
+        yield f"pylartes_unauthenticated_{key}_total {door[key]}"
+    name = "pylartes_unauthenticated_wait_seconds"
+    yield f"# TYPE {name} histogram"
+    yield from histogram(name, door["wait"], sample["bounds_us"])
     for suffix, kind, read in (
         ("used", "gauge", lambda k: total[k]["used"]),
         ("limit", "gauge", lambda k: total[k]["limit"]),

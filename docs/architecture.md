@@ -75,7 +75,7 @@ Prefer safe Rust, borrowed header slices, bounded reusable connection buffers, i
 
 | Resource | Preview control | Exhaustion |
 |---|---|---|
-| Network | Tokio readiness loop, bounded unauthenticated and tenant sessions, sequential requests per connection, absolute deadlines | shed connections, 503 for admitted overload, close on partial output |
+| Network | Tokio readiness loop, bounded unauthenticated and tenant sessions, optional bounded queue before authentication, sequential requests per connection, absolute deadlines | shed connections, 503 for admitted overload, close on partial output |
 | DNS | tenant and global permit retained by resolver until blocking operation exits | deny on timeout or saturation |
 | TLS | handshake slots and deadlines separate from tunnel lifetime | deny and close |
 | Payload | per-object hard cap, tenant and global byte budgets | 413 or deny before release |

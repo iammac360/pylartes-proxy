@@ -1,5 +1,5 @@
 use crate::{
-    capacity::{self, Gate, Permits, Quota, Reserve},
+    capacity::{self, Door, Permits, Quota, Reserve, Ticket},
     http::{self, Failure, Form, Request, Result},
     metrics::Metrics,
     policy::{self, Protocol, Route, Snapshot, Tenant, Tls},
@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, Interest},
     net::TcpStream,
     sync::OwnedSemaphorePermit,
     time::timeout,
@@ -21,7 +21,7 @@ pub struct Server {
     pub metrics: Metrics,
     /// Sockets without a tenant. Under reservations an authenticated session
     /// leaves this budget, otherwise it is the ceiling for every session.
-    pub unauthenticated: Gate,
+    pub unauthenticated: Door,
     reserved: bool,
     global: Quota,
     pipeline: Pipeline,
@@ -61,11 +61,15 @@ impl Server {
         let l = &cfg.limits;
         Self {
             metrics,
-            unauthenticated: Gate::new(if cfg.reserved {
-                l.unauthenticated
-            } else {
-                l.connections
-            }),
+            unauthenticated: Door::new(
+                if cfg.reserved {
+                    l.unauthenticated
+                } else {
+                    l.connections
+                },
+                l.auth_waiters,
+                Duration::from_millis(l.auth_queue_ms),
+            ),
             reserved: cfg.reserved,
             global: Quota::new(Reserve::global(l)),
             pipeline: Pipeline::new(l),
@@ -80,7 +84,8 @@ impl Server {
             "handshakes":g.handshakes.used(),
             "buffered_bytes":g.bytes.used(),
             "buffer_limit_bytes":g.bytes.limit(),
-            "unauthenticated":self.unauthenticated.used(),
+            "unauthenticated":self.unauthenticated.active.used(),
+            "unauthenticated_waiting":self.unauthenticated.waiting.used(),
             "yara_occupied":g.yara.active.used(),
             "yara_waiting":g.yara.waiting.used(),
             "clam_occupied":g.clam.active.used(),
@@ -119,6 +124,20 @@ impl Server {
             )
             .await;
         }
+    }
+    /// Waits for the unauthenticated budget. Nothing is read or answered here and
+    /// no policy is pinned. A client that stops sending has given up: serving it
+    /// later could repeat a request that it already retried elsewhere.
+    pub async fn admit(&self, ticket: Ticket, stream: &TcpStream) -> Option<OwnedSemaphorePermit> {
+        // Never subscribed to priority data, so this resolves when the peer closes.
+        let gone = async {
+            let _ = stream.ready(Interest::PRIORITY).await;
+        };
+        let admitted = self.unauthenticated.admit(ticket, gone).await;
+        if let Err(Failure(503)) = admitted {
+            self.metrics.counts.shed.fetch_add(1, Relaxed);
+        }
+        admitted.ok()
     }
     pub async fn serve(&self, cfg: &Snapshot, stream: TcpStream, probation: OwnedSemaphorePermit) {
         if stream.set_nodelay(true).is_err() {

@@ -1,6 +1,6 @@
 # ADR 014 · Tenant capacity and bounded service
 
-**Approved for M0 and implemented with explicit reservations.** The [tenant contract](../tenant-capacity.md) describes configuration, admission order and the limits of the guarantee. Two choices go beyond the text below. Required isolation rejects several tenants without reservations, so the shared behaviour cannot be deployed by omission. Preview keeps it. Borrowing and deficit round robin remain unimplemented.
+**Approved for M0 and implemented with explicit reservations.** The [tenant contract](../tenant-capacity.md) describes configuration, admission order and the limits of the guarantee. Two choices go beyond the text below. Required isolation rejects several tenants without reservations, so the shared behaviour cannot be deployed by omission. Preview keeps it. Borrowing and deficit round robin remain unimplemented. [ADR 015](015-pre-authentication-backpressure.md) adds an optional bounded queue before authentication.
 
 ## Context before the change
 

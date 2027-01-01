@@ -10,6 +10,10 @@ connections = 256
 # With tenant reservations, sockets that have not authenticated yet.
 unauthenticated = 32
 auth_ms = 2000
+# With reservations, sockets that may wait for that budget, and for how long.
+# 0 closes them at once. They count against connections, see docs/tenant-capacity.md.
+# auth_waiters = 32
+# auth_queue_ms = 4000
 requests = 128
 dns = 16
 handshakes = 16

@@ -36,6 +36,9 @@ pub struct Limits {
     pub connections: usize,
     pub unauthenticated: usize,
     pub auth_ms: u64,
+    /// Sockets that may wait for the unauthenticated budget. Zero closes them.
+    pub auth_waiters: usize,
+    pub auth_queue_ms: u64,
     pub requests: usize,
     pub dns: usize,
     pub handshakes: usize,
@@ -54,6 +57,8 @@ impl Default for Limits {
             connections: 256,
             unauthenticated: 32,
             auth_ms: 2000,
+            auth_waiters: 0,
+            auth_queue_ms: 4000,
             requests: 128,
             dns: 16,
             handshakes: 16,
@@ -300,6 +305,8 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
             && (1..=64 << 20).contains(&l.body_bytes)
             && (l.body_bytes..=512 << 20).contains(&l.buffered_bytes)
             && (1..=10000).contains(&l.auth_ms)
+            && l.auth_waiters <= 65536
+            && (1..=10000).contains(&l.auth_queue_ms)
             && (1..=1000).contains(&l.queue_ms)
             && (1..=30000).contains(&l.scan_ms)
             && (1..=3600).contains(&l.session_secs),
@@ -317,6 +324,11 @@ pub fn load(path: &str) -> anyhow::Result<Snapshot> {
     ensure!(
         reserved || preview || cfg.tenant.len() == 1,
         "multiple tenants require reserve unless isolation = \"preview\""
+    );
+    // Shared mode gives the whole connection ceiling to the same budget.
+    ensure!(
+        reserved || l.auth_waiters == 0,
+        "auth_waiters requires reserve"
     );
     if reserved && let Some(files) = getrlimit(Resource::Nofile).current {
         // Each session may hold a client and an origin socket. Scans add two more.

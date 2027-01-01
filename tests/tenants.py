@@ -11,6 +11,7 @@ import re
 import resource
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -46,6 +47,13 @@ HALF = {
     "waiters": 1,
 }
 A, B = "yara", "unknown"
+
+
+def queued(budget=2, waiters=4, auth_ms=1000, queue_ms=3000):
+    """A small unauthenticated budget with a bounded queue in front of it."""
+    limits = LIMITS.replace("unauthenticated=8", f"unauthenticated={budget}")
+    limits = limits.replace("auth_ms=1000", f"auth_ms={auth_ms}")
+    return f"{limits}\nauth_waiters={waiters}\nauth_queue_ms={queue_ms}"
 
 
 def reserve(config, name, **changes):
@@ -91,6 +99,19 @@ def head(lab, name, length, path="/clean"):
     ).encode()
 
 
+def door(lab):
+    return sample(lab)["global"]["unauthenticated"]
+
+
+def silent(lab, stack, count):
+    """Sockets that never send a byte. Returns once the proxy holds them all."""
+    before = door(lab)
+    for _ in range(count):
+        stack.enter_context(socket.create_connection(("127.0.0.1", lab.proxy_port)))
+    total = before["used"] + before["waiting"] + count
+    wait_until(lambda: (row := door(lab))["used"] + row["waiting"] == total)
+
+
 def once(lab, name, path="/clean", data=PDF):
     with lab.connect(name) as client:
         status, body = client.request(path, data=data)
@@ -124,6 +145,8 @@ def pair(limits=LIMITS, deadline=1500, names=(A, B), av=False):
         lab.proc = stack.enter_context(lab.proxy(config))
         lab.active = config
         yield lab, slots
+        if lab.proc.poll() is not None:
+            return
         # The sum of reservations fits, so the ceiling itself may never refuse.
         assert refusals(sample(lab)["global"]) == 0, sample(lab)["global"]
 
@@ -152,6 +175,15 @@ class Tenants(unittest.TestCase):
             self.assertIn("dns=8\n", both)
             many = both.replace("dns=8\n", "dns=257\n")
             self.rejected(lab, many, b"invalid limits")
+            # Waiting sockets count against the connection ceiling: 8 + 1 + 32 > 40.
+            waiters = LIMITS + "\nauth_waiters=1"
+            self.rejected(lab, both.replace(LIMITS, waiters), b"exceed global limits")
+            shared = lab.config([A], waiters, "required")
+            self.rejected(
+                lab, Slot(lab, A).bind(shared), b"auth_waiters requires reserve"
+            )
+            unbounded = both.replace(LIMITS, LIMITS + "\nauth_queue_ms=10001")
+            self.rejected(lab, unbounded, b"invalid limits")
             limits = {k: int(v) for k, v in (x.split("=") for x in LIMITS.split())}
             scans = limits["yara"] + limits["clam"]
             files = 2 * (limits["connections"] + scans) + limits["dns"] + 64
@@ -310,6 +342,168 @@ class Tenants(unittest.TestCase):
             self.assertEqual(once(lab, B), 200)
             stack.close()
             wait_until(lambda: idle(lab))
+
+    def test_full_anonymous_budget_delays_new_clients(self):
+        with (
+            pair(queued()) as (lab, _),
+            contextlib.ExitStack() as stack,
+            concurrent.futures.ThreadPoolExecutor(3) as pool,
+        ):
+            live = stack.enter_context(lab.connect(B))
+            self.assertEqual(live.request()[0], 200)
+            silent(lab, stack, 2)
+            start = time.monotonic()
+            late = [pool.submit(once, lab, name) for name in (A, B, A)]
+            wait_until(lambda: door(lab)["waiting"] == 3)
+            # Waiting sockets have no identity yet, so they charge no tenant.
+            self.assertEqual(used(tenant(lab, A))["connections"], 0)
+            self.assertEqual(used(tenant(lab, B))["connections"], 1)
+            while door(lab)["waiting"]:
+                self.assertEqual(live.request()[0], 200)
+            self.assertEqual([f.result(5) for f in late], [200] * 3)
+            self.assertLess(time.monotonic() - start, 2.5)
+            row = door(lab)
+            self.assertEqual(
+                [row[k] for k in ("queued", "refused", "expired", "abandoned")],
+                [3, 0, 0, 0],
+            )
+            self.assertEqual(sum(row["wait"]["bins"]), 3)
+            text = "\n".join(export(sample(lab)))
+            for line in (
+                "pylartes_unauthenticated_waiting 0",
+                "pylartes_unauthenticated_waiting_limit 4",
+                "pylartes_unauthenticated_queued_total 3",
+                "pylartes_unauthenticated_wait_seconds_count 3",
+            ):
+                self.assertIn(line + "\n", text)
+            stack.close()
+            wait_until(lambda: idle(lab))
+
+    def test_full_anonymous_queue_refuses_at_once(self):
+        with pair(queued(auth_ms=5000)) as (lab, _), contextlib.ExitStack() as stack:
+            live = stack.enter_context(lab.connect(B))
+            self.assertEqual(live.request()[0], 200)
+            silent(lab, stack, 6)
+            for refused in range(1, 6):
+                start = time.monotonic()
+                with self.assertRaises((OSError, http.client.HTTPException)):
+                    once(lab, A)
+                self.assertLess(time.monotonic() - start, 1)
+                state = sample(lab)
+                row = state["global"]["unauthenticated"]
+                self.assertEqual(
+                    (row["used"], row["waiting"], row["refused"]), (2, 4, refused)
+                )
+                self.assertEqual(state["gauges"]["active_connections"], 7)
+                self.assertEqual(live.request()[0], 200)
+            stack.close()
+            wait_until(lambda: idle(lab))
+            self.assertEqual(once(lab, A), 200)
+
+    def test_anonymous_wait_ends_at_its_deadline(self):
+        limits = queued(auth_ms=5000, queue_ms=300)
+        with pair(limits) as (lab, _), contextlib.ExitStack() as stack:
+            silent(lab, stack, 2)
+            before = len(lab.origin.received)
+            start = time.monotonic()
+            # The request is complete, but it may not run once its wait is over.
+            with self.assertRaises((OSError, http.client.HTTPException)):
+                once(lab, A)
+            self.assertTrue(0.25 < time.monotonic() - start < 2)
+            row = door(lab)
+            self.assertEqual((row["used"], row["waiting"], row["expired"]), (2, 0, 1))
+            self.assertEqual(sample(lab)["counts"]["shed"], 1)
+            stack.close()
+            wait_until(lambda: idle(lab))
+            self.assertEqual(len(lab.origin.received), before)
+            self.assertEqual(tenant(lab, A)["admitted"], 0)
+
+    def test_departed_client_leaves_the_queue_unserved(self):
+        with pair(queued(auth_ms=3000)) as (lab, _), contextlib.ExitStack() as stack:
+            silent(lab, stack, 2)
+            before = len(lab.origin.received)
+            leave = {
+                "close": lambda s: s.close(),
+                "half close": lambda s: s.shutdown(socket.SHUT_WR),
+                "reset": lambda s: (
+                    s.setsockopt(
+                        socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                    ),
+                    s.close(),
+                ),
+            }
+            for count, (how, action) in enumerate(leave.items(), 1):
+                with self.subTest(how):
+                    client = stack.enter_context(
+                        socket.create_connection(("127.0.0.1", lab.proxy_port))
+                    )
+                    client.sendall(head(lab, A, 0))
+                    wait_until(lambda: door(lab)["waiting"] == 1)
+                    action(client)
+                    wait_until(lambda n=count: door(lab)["abandoned"] == n)
+                    row = door(lab)
+                    self.assertEqual((row["used"], row["waiting"]), (2, 0))
+            # A queued client that stays is not mistaken for one that left.
+            with socket.create_connection(("127.0.0.1", lab.proxy_port)) as client:
+                client.sendall(head(lab, A, 0)[:-2])
+                client.send(b"\r", socket.MSG_OOB)
+                wait_until(lambda: door(lab)["waiting"] == 1)
+                time.sleep(0.2)
+                self.assertEqual(door(lab)["waiting"], 1)
+            stack.close()
+            wait_until(lambda: idle(lab))
+            self.assertEqual(len(lab.origin.received), before)
+            self.assertEqual(tenant(lab, A)["admitted"], 0)
+
+    def test_reload_with_a_full_budget_applies_the_new_policy_to_waiters(self):
+        with (
+            pair(queued(auth_ms=10000, queue_ms=10000)) as (lab, _),
+            contextlib.ExitStack() as stack,
+        ):
+            silent(lab, stack, 2)
+            old = lab.tokens[A]
+            fresh = "rotated" + "0" * 40
+            waiting = []
+            for token in (old, fresh):
+                client = stack.enter_context(
+                    socket.create_connection(("127.0.0.1", lab.proxy_port))
+                )
+                client.settimeout(5)
+                client.sendall(head(lab, A, 0).replace(old.encode(), token.encode()))
+                waiting.append(client)
+            wait_until(lambda: door(lab)["waiting"] == 2)
+            old, new = (hashlib.sha256(t.encode()).hexdigest() for t in (old, fresh))
+            lab.write(lab.active.replace(old, new))
+            start = time.monotonic()
+            lab.proc.send_signal(signal.SIGHUP)
+            wait_until(lambda: "reload activated" in lab.log.read_text())
+            replies = [client.recv(256) for client in waiting]
+            self.assertLess(time.monotonic() - start, 3)
+            self.assertIn(b" 407 ", replies[0])
+            self.assertIn(b" 200 ", replies[1])
+            # No waiter kept the first generation alive.
+            lab.write(lab.active)
+            stack.close()
+            wait_until(lambda: idle(lab))
+            lab.proc.send_signal(signal.SIGHUP)
+            wait_until(lambda: lab.log.read_text().count("reload activated") == 2)
+
+    def test_shutdown_closes_waiting_clients(self):
+        limits = queued(auth_ms=10000, queue_ms=10000)
+        with pair(limits) as (lab, _), contextlib.ExitStack() as stack:
+            silent(lab, stack, 2)
+            client = stack.enter_context(
+                socket.create_connection(("127.0.0.1", lab.proxy_port))
+            )
+            client.sendall(head(lab, A, 0))
+            wait_until(lambda: door(lab)["waiting"] == 1)
+            before = len(lab.origin.received)
+            client.settimeout(1)
+            lab.proc.send_signal(signal.SIGTERM)
+            with contextlib.suppress(ConnectionError):
+                self.assertEqual(client.recv(1), b"")
+            self.assertEqual(lab.proc.wait(5), 0)
+            self.assertEqual(len(lab.origin.received), before)
 
     def test_rejected_identity_never_charges_a_tenant(self):
         with pair() as (lab, _):
@@ -521,7 +715,7 @@ class Tenants(unittest.TestCase):
             wait_until(lambda: idle(lab), seconds=3)
 
 
-def soak(seconds, av):
+def soak(seconds, av, waiters):
     """Asymmetric saturation. The steady tenant must never be refused."""
     noisy_tenant, quiet = ("av", "av_unknown") if av else (A, B)
     hit, engine = ("/virus", "clam") if av else ("/yara", "yara")
@@ -576,7 +770,9 @@ def soak(seconds, av):
     # Thirteen clients reconnect constantly. A smaller pre-authentication budget
     # drops sockets of either tenant during bursts, which is tested separately.
     limits = limits.replace("connections=40", "connections=48")
-    limits = limits.replace("unauthenticated=8", "unauthenticated=16")
+    # With a queue the same sixteen sockets are a budget of four and twelve waiters.
+    limits = limits.replace("unauthenticated=8", f"unauthenticated={16 - waiters}")
+    limits += f"\nauth_waiters={waiters}"
     with (
         pair(limits, 300, (noisy_tenant, quiet), av) as (lab, slots),
         concurrent.futures.ThreadPoolExecutor(13) as pool,
@@ -708,6 +904,6 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("tests require assertions")
     if sys.argv[1:2] == ["--soak"]:
-        soak(int(sys.argv[2]), "--clamd" in sys.argv)
+        soak(int(sys.argv[2]), "--clamd" in sys.argv, 12 * ("--queue" in sys.argv))
     else:
         unittest.main(argv=sys.argv[:1], verbosity=2)

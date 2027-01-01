@@ -9,6 +9,7 @@ use anyhow::ensure;
 use serde::Deserialize;
 use std::{
     collections::HashMap,
+    future::Future,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
@@ -17,7 +18,7 @@ use std::{
 };
 use tokio::{
     sync::{AcquireError, OwnedSemaphorePermit, Semaphore},
-    time::timeout,
+    time::{sleep_until, timeout},
 };
 
 /// A guarantee and a cap at once. Idle capacity is never lent to another tenant.
@@ -200,6 +201,89 @@ impl Pool {
     }
 }
 
+/// Admission of sockets that have no tenant yet. Without a free permit a socket
+/// waits in a bounded queue, and with a full queue it closes.
+pub struct Door {
+    pub active: Gate,
+    pub waiting: Gate,
+    patience: Duration,
+    /// Sockets that met a full budget and were queued.
+    queued: AtomicU64,
+    expired: AtomicU64,
+    abandoned: AtomicU64,
+    /// Time spent queued, however the wait ended.
+    wait: Histogram,
+}
+/// A permit, or a place in the queue until the given deadline.
+pub enum Ticket {
+    Admitted(OwnedSemaphorePermit),
+    Queued(OwnedSemaphorePermit, Instant),
+}
+impl Door {
+    pub fn new(active: usize, waiting: usize, patience: Duration) -> Self {
+        Self {
+            active: Gate::new(active),
+            waiting: Gate::new(waiting),
+            patience,
+            queued: AtomicU64::new(0),
+            expired: AtomicU64::new(0),
+            abandoned: AtomicU64::new(0),
+            wait: Histogram::default(),
+        }
+    }
+    /// Never blocks, so the accept loop keeps serving signals and reloads.
+    pub fn arrive(&self) -> Result<Ticket> {
+        // Released permits go to the queue first. A newcomer finds none then.
+        if let Ok(permit) = self.active.permits.clone().try_acquire_owned() {
+            return Ok(Ticket::Admitted(permit));
+        }
+        let place = self.waiting.enter(1)?;
+        self.queued.fetch_add(1, Relaxed);
+        Ok(Ticket::Queued(place, Instant::now() + self.patience))
+    }
+    /// Waits in order until a permit is free, the client is `gone`, the deadline
+    /// passes or the door closes. Dropping the future leaves the queue.
+    pub async fn admit(
+        &self,
+        ticket: Ticket,
+        gone: impl Future<Output = ()>,
+    ) -> Result<OwnedSemaphorePermit> {
+        let (_place, end) = match ticket {
+            Ticket::Admitted(permit) => return Ok(permit),
+            Ticket::Queued(place, end) => (place, end),
+        };
+        let _waited = self.wait.timer();
+        let permit = tokio::select! {
+            biased;
+            () = gone => {
+                self.abandoned.fetch_add(1, Relaxed);
+                return Err(Failure(0));
+            }
+            permit = self.active.permits.clone().acquire_owned() => Some(permit.map_err(|_| Failure(0))?),
+            () = sleep_until(end.into()) => None,
+        };
+        permit.filter(|_| Instant::now() < end).ok_or_else(|| {
+            self.expired.fetch_add(1, Relaxed);
+            Failure(503)
+        })
+    }
+    /// Ends every wait at shutdown. Permits already held stay valid.
+    pub fn close(&self) {
+        self.active.permits.close();
+    }
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "used": self.active.used(), "limit": self.active.limit,
+            "refused": self.waiting.refused.load(Relaxed),
+            "waiting": self.waiting.used(), "waiting_limit": self.waiting.limit,
+            "queued": self.queued.load(Relaxed),
+            "expired": self.expired.load(Relaxed),
+            "abandoned": self.abandoned.load(Relaxed),
+            "wait": self.wait,
+        })
+    }
+}
+
 pub struct Quota {
     size: Reserve,
     pub connections: Gate,
@@ -277,7 +361,7 @@ impl Ledger {
         }
         if next.reserved {
             let mut total = [0usize; 8];
-            total[0] = next.limits.unauthenticated;
+            total[0] = next.limits.unauthenticated + next.limits.auth_waiters;
             let draining = self
                 .0
                 .iter()
@@ -311,7 +395,11 @@ impl Ledger {
 mod tests {
     use super::*;
     use crate::policy::{Isolation, Tenant};
-    use std::{future::Future, pin::pin, task::Poll};
+    use std::{
+        future::{pending, ready},
+        pin::pin,
+        task::Poll,
+    };
 
     const SHORT: Duration = Duration::from_millis(2);
     const LONG: Duration = Duration::from_secs(60);
@@ -360,6 +448,77 @@ mod tests {
         assert!(own.enter(&all, SHORT).await.is_ok());
     }
 
+    fn queue(door: &Door) -> Ticket {
+        let ticket = door.arrive().unwrap();
+        assert!(matches!(ticket, Ticket::Queued(..)));
+        ticket
+    }
+    #[tokio::test]
+    async fn door_bounds_its_queue_and_cleans_up_every_exit() {
+        let door = Door::new(1, 2, SHORT);
+        let Ok(Ticket::Admitted(held)) = door.arrive() else {
+            panic!("a free permit must admit at once")
+        };
+        let (late, left) = (queue(&door), queue(&door));
+        assert!(door.arrive().is_err());
+        assert_eq!(door.waiting.used(), 2);
+        assert_eq!(door.admit(late, pending()).await.unwrap_err(), Failure(503));
+        assert_eq!(door.admit(left, ready(())).await.unwrap_err(), Failure(0));
+        // An aborted session task drops its wait in the same way.
+        let aborted = queue(&door);
+        {
+            let mut wait = pin!(door.admit(aborted, pending()));
+            std::future::poll_fn(|cx| {
+                assert!(wait.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+        }
+        assert_eq!((door.active.used(), door.waiting.used()), (1, 0));
+        let row = door.json();
+        for (key, n) in [
+            ("refused", 1),
+            ("queued", 3),
+            ("expired", 1),
+            ("abandoned", 1),
+        ] {
+            assert_eq!(row[key], n, "{key}");
+        }
+        drop(held);
+        assert!(matches!(door.arrive(), Ok(Ticket::Admitted(_))));
+    }
+
+    #[tokio::test]
+    async fn door_admits_in_order_and_closes_for_waiters_only() {
+        let door = Door::new(1, 2, LONG);
+        let held = door.arrive().unwrap();
+        let (a, b) = (queue(&door), queue(&door));
+        let (mut a, mut b) = (
+            pin!(door.admit(a, pending())),
+            pin!(door.admit(b, pending())),
+        );
+        std::future::poll_fn(|cx| {
+            assert!(a.as_mut().poll(cx).is_pending());
+            assert!(b.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        drop(held);
+        // The permit belongs to the head of the queue, not to the next arrival.
+        assert!(door.arrive().is_err());
+        std::future::poll_fn(|cx| {
+            assert!(b.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        let first = a.await.unwrap();
+        door.close();
+        assert_eq!(b.await.unwrap_err(), Failure(0));
+        assert_eq!((door.active.used(), door.waiting.used()), (1, 0));
+        drop(first);
+        assert_eq!(door.active.used(), 0);
+    }
+
     /// Polls once, as a runtime would, then stalls past the deadline.
     async fn stall(wait: std::pin::Pin<&mut impl Future>) {
         let mut wait = wait;
@@ -380,6 +539,15 @@ mod tests {
         assert_eq!(wait.await.unwrap_err(), Failure(503));
         assert_eq!(own.expired.load(Relaxed), 1);
         assert_eq!((own.active.used(), all.active.used()), (0, 0));
+
+        let door = Door::new(1, 1, SHORT);
+        let held = door.arrive().unwrap();
+        let mut wait = pin!(door.admit(queue(&door), pending()));
+        stall(wait.as_mut()).await;
+        drop(held);
+        assert_eq!(wait.await.unwrap_err(), Failure(503));
+        assert_eq!(door.expired.load(Relaxed), 1);
+        assert_eq!((door.active.used(), door.waiting.used()), (0, 0));
     }
 
     #[test]
@@ -521,6 +689,10 @@ mod tests {
     fn unauthenticated_budget_counts_against_connections() {
         let mut candidate = snapshot(&[("a", 4)], 4);
         candidate.limits.unauthenticated = 2;
+        assert!(Ledger::default().bind(&mut candidate).is_err());
+        candidate.limits.unauthenticated = 1;
+        assert!(Ledger::default().bind(&mut candidate).is_ok());
+        candidate.limits.auth_waiters = 1;
         assert!(Ledger::default().bind(&mut candidate).is_err());
         candidate.reserved = false;
         assert!(Ledger::default().bind(&mut candidate).is_ok());

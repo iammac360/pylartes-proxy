@@ -164,15 +164,22 @@ async fn run() -> anyhow::Result<()> {
                     Ok(pair)=>pair,
                     Err(_)=>{tokio::time::sleep(Duration::from_millis(50)).await;continue;}
                 };
-                let Ok(probation)=server.unauthenticated.enter(1) else {
+                let Ok(ticket)=server.unauthenticated.arrive() else {
                     server.metrics.counts.shed.fetch_add(1,Relaxed);
                     continue;
                 };
                 let server=server.clone();
-                let cfg=active.load_full();
-                server.metrics.counts.accepted.fetch_add(1,Relaxed);
+                let active=active.clone();
                 tasks.spawn(async move{
-                    if timeout(age,server.serve(&cfg,stream,probation)).await.is_err(){
+                    let session=async {
+                        let Some(probation)=server.admit(ticket,&stream).await else {return};
+                        server.metrics.counts.accepted.fetch_add(1,Relaxed);
+                        // Loaded after the wait. A queued socket must not delay a reload
+                        // or authenticate against a retired policy.
+                        let cfg=active.load_full();
+                        server.serve(&cfg,stream,probation).await;
+                    };
+                    if timeout(age,session).await.is_err(){
                         server.metrics.counts.expired.fetch_add(1,Relaxed);
                     }
                 });
@@ -180,6 +187,7 @@ async fn run() -> anyhow::Result<()> {
         }
     }
     drop(listener);
+    server.unauthenticated.close();
     reload.abort();
     let _ = timeout(Duration::from_secs(3), async {
         while tasks.join_next().await.is_some() {}

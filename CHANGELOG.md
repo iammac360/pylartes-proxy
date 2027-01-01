@@ -26,6 +26,7 @@ once `0.1.0` is formally released.
 - A scan dropped by a policy reload is no longer logged as `block engine=`.
 
 ### Added
+- Optional bounded queue for new sockets when the `unauthenticated` budget is full: `limits.auth_waiters` (0, off) and `limits.auth_queue_ms`, with saturation metrics ([ADR 015](docs/adr/015-pre-authentication-backpressure.md)).
 - Scanner and tenant telemetry: counters for killed, crashed, overdue and unavailable slots, recovery time, queue wait and refusals. `bench/metrics.py` exports totals without tenant names ([slots](docs/scanner-slots.md#telemetry), [tenants](docs/tenant-capacity.md#observability)).
 - The required CI test job now runs the scanner slot and tenant suites with ClamAV. A separate job covers kill cycles, cgroup limits, the systemd unit and short soaks. Container validation covers a slot and controlled DNS on a closed network.
 - Dual open-source licensing under `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`, and `Cargo.toml` SPDX metadata), verified compatible with all 243 root and 16 fuzz Rust dependencies.
