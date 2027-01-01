@@ -214,10 +214,16 @@ pub struct Door {
     /// Time spent queued, however the wait ended.
     wait: Histogram,
 }
-/// A permit, or a place in the queue with its time of arrival.
+/// A permit, or a place in the queue, with the time of arrival.
 pub enum Ticket {
-    Admitted(OwnedSemaphorePermit),
+    Admitted(OwnedSemaphorePermit, Instant),
     Queued(OwnedSemaphorePermit, Instant),
+}
+impl Ticket {
+    pub fn arrived(&self) -> Instant {
+        let (Self::Admitted(_, at) | Self::Queued(_, at)) = self;
+        *at
+    }
 }
 impl Door {
     pub fn new(active: usize, waiting: usize, patience: Duration) -> Self {
@@ -235,21 +241,23 @@ impl Door {
     pub fn arrive(&self) -> Result<Ticket> {
         // Released permits go to the queue first. A newcomer finds none then.
         if let Ok(permit) = self.active.permits.clone().try_acquire_owned() {
-            return Ok(Ticket::Admitted(permit));
+            return Ok(Ticket::Admitted(permit, Instant::now()));
         }
         let place = self.waiting.enter(1)?;
         self.queued.fetch_add(1, Relaxed);
         Ok(Ticket::Queued(place, Instant::now()))
     }
     /// Waits in line until a permit is free, the client is `gone`, the deadline
-    /// passes or the door closes. Dropping the future leaves the queue.
+    /// passes or the door closes. Dropping the future leaves the queue. Returns the
+    /// permit and when its time to authenticate began, for which a socket admitted
+    /// at once does not wait for its task to run.
     pub async fn admit(
         &self,
         ticket: Ticket,
         gone: impl Future<Output = ()>,
-    ) -> Result<OwnedSemaphorePermit> {
+    ) -> Result<(OwnedSemaphorePermit, Instant)> {
         let (_place, arrived) = match ticket {
-            Ticket::Admitted(permit) => return Ok(permit),
+            Ticket::Admitted(permit, arrived) => return Ok((permit, arrived)),
             Ticket::Queued(place, arrived) => (place, arrived),
         };
         let end = arrived + self.patience;
@@ -263,10 +271,14 @@ impl Door {
             permit = self.active.permits.clone().acquire_owned() => Some(permit.map_err(|_| Failure(0))?),
             () = sleep_until(end.into()) => None,
         };
-        permit.filter(|_| Instant::now() < end).ok_or_else(|| {
-            self.expired.fetch_add(1, Relaxed);
-            Failure(503)
-        })
+        let now = Instant::now();
+        permit
+            .filter(|_| now < end)
+            .map(|permit| (permit, now))
+            .ok_or_else(|| {
+                self.expired.fetch_add(1, Relaxed);
+                Failure(503)
+            })
     }
     /// Ends every wait at shutdown. Permits already held stay valid.
     pub fn close(&self) {
@@ -455,9 +467,23 @@ mod tests {
         ticket
     }
     #[tokio::test]
+    async fn time_to_authenticate_starts_at_arrival_or_after_the_queue() {
+        let door = Door::new(1, 1, LONG);
+        let ticket = door.arrive().unwrap_or_else(|_| panic!("free permit"));
+        let arrived = ticket.arrived();
+        let (held, started) = door.admit(ticket, pending()).await.unwrap();
+        assert_eq!(started, arrived);
+        let ticket = door.arrive().unwrap_or_else(|_| panic!("free place"));
+        let released = Instant::now();
+        drop(held);
+        let (_permit, started) = door.admit(ticket, pending()).await.unwrap();
+        assert!(started >= released);
+    }
+
+    #[tokio::test]
     async fn door_bounds_its_queue_and_cleans_up_every_exit() {
         let door = Door::new(1, 2, SHORT);
-        let Ok(Ticket::Admitted(held)) = door.arrive() else {
+        let Ok(Ticket::Admitted(held, _)) = door.arrive() else {
             panic!("a free permit must admit at once")
         };
         let (late, left) = (queue(&door), queue(&door));
@@ -486,7 +512,7 @@ mod tests {
             assert_eq!(row[key], n, "{key}");
         }
         drop(held);
-        assert!(matches!(door.arrive(), Ok(Ticket::Admitted(_))));
+        assert!(matches!(door.arrive(), Ok(Ticket::Admitted(..))));
     }
 
     #[tokio::test]

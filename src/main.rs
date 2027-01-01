@@ -22,7 +22,7 @@ use std::{
 use tokio::{
     signal::unix::{SignalKind, signal},
     task::JoinSet,
-    time::timeout,
+    time::{timeout, timeout_at},
 };
 
 async fn reload(
@@ -168,18 +168,19 @@ async fn run() -> anyhow::Result<()> {
                     server.metrics.counts.shed.fetch_add(1,Relaxed);
                     continue;
                 };
+                let end=ticket.arrived()+age;
                 let server=server.clone();
                 let active=active.clone();
                 tasks.spawn(async move{
                     let session=async {
-                        let Some(probation)=server.admit(ticket,&stream).await else {return};
+                        let Some((probation,started))=server.admit(ticket,&stream).await else {return};
                         server.metrics.counts.accepted.fetch_add(1,Relaxed);
                         // Loaded after the wait. A queued socket must not delay a reload
                         // or authenticate against a retired policy.
                         let cfg=active.load_full();
-                        server.serve(&cfg,stream,probation).await;
+                        server.serve(&cfg,stream,probation,started,end).await;
                     };
-                    if timeout(age,session).await.is_err(){
+                    if timeout_at(end.into(),session).await.is_err(){
                         server.metrics.counts.expired.fetch_add(1,Relaxed);
                     }
                 });

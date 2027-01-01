@@ -20,6 +20,7 @@ once `0.1.0` is formally released.
 - **`isolation` setting:** defaults to `required`, which rejects shared clamd sockets. `preview` keeps them without a termination guarantee.
 
 ### Fixed
+- A proxy that stalls no longer accepts a credential after `limits.auth_ms` or `session_secs`. Both are now checked again right before the credential is accepted. `session_secs` counts from the moment the proxy takes the connection, not from when the client opened it. It and the 10 s idle limit are also checked before each later request on the connection. `auth_ms` counts from the same moment, or from the end of the wait in the optional queue. Whatever is read too late is not judged: the client gets 408, or a closed connection once the session is over.
 - Stopping a slot supervisor during a scan now reaps the child before the proxy may reuse its slot. Killing the supervisor outright still gives no such confirmation.
 - A scanner queue wait that ends late can no longer start a scan after its deadline.
 - A YARA child reply that already holds more than one frame is refused instead of read up to its valid prefix.

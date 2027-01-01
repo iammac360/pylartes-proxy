@@ -112,6 +112,13 @@ def silent(lab, stack, count):
     wait_until(lambda: (row := door(lab))["used"] + row["waiting"] == total)
 
 
+def stopped(pid):
+    tasks = Path(f"/proc/{pid}/task").iterdir()
+    return all(
+        (t / "stat").read_text().rpartition(")")[2].split()[0] == "T" for t in tasks
+    )
+
+
 def once(lab, name, path="/clean", data=PDF):
     with lab.connect(name) as client:
         status, body = client.request(path, data=data)
@@ -479,6 +486,51 @@ class Tenants(unittest.TestCase):
             self.assertEqual(door(lab)["expired"], 4)
             stack.close()
             wait_until(lambda: idle(lab))
+
+    def test_stalled_proxy_accepts_no_late_credential(self):
+        # After a stall the arrived head and the expired deadline are both ready.
+        # Two seconds leave a busy host time to stop the proxy before the deadline.
+        late = ("auth_ms=5000\nsession_secs=2", "expired", (b"",))
+        slow = ("auth_ms=2000", "auth_timeout", (b"", b"HTTP/1.1 408"))
+        for deadline, count, replies in (late, slow):
+            limits = LIMITS.replace("auth_ms=1000", deadline)
+            limits = limits.replace("unauthenticated=8", "unauthenticated=16")
+            limits = limits.replace("connections=40", "connections=48")
+            with (
+                self.subTest(count),
+                pair(limits) as (lab, _),
+                contextlib.ExitStack() as stack,
+            ):
+                received = len(lab.origin.received)
+                for turn in (1, 2):
+                    clients = [
+                        stack.enter_context(
+                            socket.create_connection(("127.0.0.1", lab.proxy_port))
+                        )
+                        for _ in range(16)
+                    ]
+                    wait_until(lambda: door(lab)["used"] == 16)
+                    lab.proc.send_signal(signal.SIGSTOP)
+                    try:
+                        # The signal is asynchronous. A head sent now could be in time.
+                        wait_until(lambda: stopped(lab.proc.pid))
+                        for client in clients:
+                            client.settimeout(3)
+                            client.sendall(head(lab, A, 0))
+                        time.sleep(2.1)
+                    finally:
+                        lab.proc.send_signal(signal.SIGCONT)
+                    for client in clients:
+                        reply = b""
+                        with contextlib.suppress(ConnectionError):
+                            reply = client.recv(12)
+                        self.assertIn(reply, replies)
+                    wait_until(lambda: idle(lab))
+                    self.assertEqual(sample(lab)["counts"][count], 16 * turn)
+                self.assertEqual(tenant(lab, A)["admitted"], 0)
+                self.assertEqual(len(lab.origin.received), received)
+                if count == "auth_timeout":
+                    self.assertEqual(once(lab, A), 200)
 
     def test_hidden_departure_still_ends_at_the_deadline(self):
         limits = queued(auth_ms=5000, queue_ms=1500)

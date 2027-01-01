@@ -31,7 +31,7 @@ The sum over tenants may not exceed the matching global limit. `limits.unauthent
 
 ## Admission order
 
-1. An accepted socket takes one `unauthenticated` permit and has `auth_ms` to complete its first request head. Without a permit it waits if `auth_waiters` is set, otherwise it closes. See [waiting before authentication](#waiting-before-authentication).
+1. An accepted socket takes one `unauthenticated` permit and has `auth_ms` to complete its first request head. The time starts when the proxy takes the connection. While the proxy is stalled, new connections wait in the kernel and their time has not started. Without a permit it waits if `auth_waiters` is set, otherwise it closes. See [waiting before authentication](#waiting-before-authentication).
 2. The bearer digest selects the tenant. Request headers, addresses, routes and policy versions never do. Malformed and unauthenticated requests charge no tenant.
 3. The session takes a tenant connection permit and returns the unauthenticated one. Each request then takes a tenant request permit, before any DNS lookup, dial or body allocation.
 4. DNS, handshakes, body bytes and scans each take a tenant permit and the matching global one. A refusal rolls back and returns an empty 503, or closes after a partial commitment.
@@ -86,7 +86,7 @@ The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `li
 | `pylartes_unauthenticated_queued_total`, `pylartes_unauthenticated_wait_seconds` | Saturation. Sockets that had to wait, and how long |
 | `pylartes_unauthenticated_{refused,expired}_total` | New clients turned away. Alert on any increase |
 | `pylartes_unauthenticated_abandoned_total` | Clients that gave up while waiting |
-| `pylartes_auth_timeout_total` | Sockets that missed `auth_ms` |
+| `pylartes_auth_timeout_total` | Sockets without a complete head within `auth_ms`, including heads read too late because the proxy stalled |
 
 ## Tests
 

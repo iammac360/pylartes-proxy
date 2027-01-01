@@ -7,13 +7,13 @@ use crate::{
 };
 use std::{
     sync::{Arc, atomic::Ordering::Relaxed},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, Interest},
     net::TcpStream,
     sync::OwnedSemaphorePermit,
-    time::timeout,
+    time::{timeout, timeout_at},
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector, rustls::pki_types::ServerName};
 
@@ -38,6 +38,16 @@ struct Session<'a> {
     cfg: &'a Snapshot,
     tenant: &'a Tenant,
     route: &'a Route,
+    end: Instant,
+    /// Time to send the next request.
+    idle: Duration,
+}
+/// Absolute ends on the monotonic clock. Timers alone are not enough: after a stall
+/// a late wake-up sees arrived data before it sees the expired timer.
+#[derive(Clone, Copy)]
+struct Ends {
+    auth: Instant,
+    session: Instant,
 }
 #[derive(Default)]
 struct Buffers {
@@ -49,9 +59,9 @@ struct Buffers {
 async fn read<R: AsyncRead + Unpin>(
     r: &mut BufReader<R>,
     buf: &mut Vec<u8>,
-    limit: Duration,
+    end: Instant,
 ) -> Result<bool> {
-    timeout(limit, http::read_head(r, buf))
+    timeout_at(end.into(), http::read_head(r, buf))
         .await
         .map_err(|_| Failure(408))?
 }
@@ -130,7 +140,11 @@ impl Server {
     /// no policy is pinned. A client that stops sending has given up: serving it
     /// later could repeat a request that it already retried elsewhere. Best effort,
     /// because the close of a client stays hidden behind a full receive window.
-    pub async fn admit(&self, ticket: Ticket, stream: &TcpStream) -> Option<OwnedSemaphorePermit> {
+    pub async fn admit(
+        &self,
+        ticket: Ticket,
+        stream: &TcpStream,
+    ) -> Option<(OwnedSemaphorePermit, Instant)> {
         // Never subscribed to priority data, so this resolves when the peer closes.
         let gone = async {
             let _ = stream.ready(Interest::PRIORITY).await;
@@ -141,7 +155,15 @@ impl Server {
         }
         admitted.ok()
     }
-    pub async fn serve(&self, cfg: &Snapshot, stream: TcpStream, probation: OwnedSemaphorePermit) {
+    /// `started` opens the time to authenticate, `end` closes the session.
+    pub async fn serve(
+        &self,
+        cfg: &Snapshot,
+        stream: TcpStream,
+        probation: OwnedSemaphorePermit,
+        started: Instant,
+        end: Instant,
+    ) {
         if stream.set_nodelay(true).is_err() {
             return;
         }
@@ -151,7 +173,11 @@ impl Server {
             tenant: None,
             quota: None,
         };
-        let result = self.start(cfg, &mut client, &mut admission).await;
+        let ends = Ends {
+            auth: started + Duration::from_millis(cfg.limits.auth_ms),
+            session: end,
+        };
+        let result = self.start(cfg, &mut client, &mut admission, ends).await;
         if let Some(quota) = &admission.quota {
             self.ended(quota, &result);
         }
@@ -169,28 +195,43 @@ impl Server {
         self.global.admitted.fetch_add(1, Relaxed);
         Ok(permits)
     }
+    /// The caller's session timer fires too late if a stalled task finds work first.
+    fn live(&self, end: Instant) -> Result<()> {
+        if Instant::now() < end {
+            return Ok(());
+        }
+        self.metrics.counts.expired.fetch_add(1, Relaxed);
+        Err(Failure(0))
+    }
     async fn start(
         &self,
         cfg: &Snapshot,
         client: &mut BufReader<TcpStream>,
         admission: &mut Admission,
+        ends: Ends,
     ) -> Result<()> {
         let mut buf = Buffers::default();
         let ready = tokio::select! {
             biased;
             _=cfg.revoked()=>return Ok(()),
-            ready=read(client,&mut buf.request,Duration::from_millis(cfg.limits.auth_ms))=>
-                ready.inspect_err(|e| if e.0==408 {
-                    self.metrics.counts.auth_timeout.fetch_add(1,Relaxed);
-                })?,
+            ready=read(client,&mut buf.request,ends.auth)=>ready,
         };
-        if !ready || *cfg.retired.borrow() {
+        if ready == Ok(false) || ready.is_ok() && *cfg.retired.borrow() {
             return Ok(());
         }
-        let req = http::request(&buf.request, Form::Proxy, &mut buf.wire)?;
-        let policy_timer = self.metrics.counts.policy.timer();
-        let (tenant, route) = cfg.select(&req)?;
-        drop(policy_timer);
+        let parsed = ready.and_then(|_| http::request(&buf.request, Form::Proxy, &mut buf.wire));
+        let selected = parsed.and_then(|req| {
+            let _timer = self.metrics.counts.policy.timer();
+            let (tenant, route) = cfg.select(&req)?;
+            Ok((req, tenant, route))
+        });
+        // Last step before the credential counts. Whatever arrives late is not judged.
+        self.live(ends.session)?;
+        if Instant::now() >= ends.auth {
+            self.metrics.counts.auth_timeout.fetch_add(1, Relaxed);
+            return Err(Failure(408));
+        }
+        let (req, tenant, route) = selected?;
         // Identity is server-bound from here. Nothing earlier charges a tenant.
         admission.quota = Some(tenant.quota.clone());
         admission.tenant = Some(capacity::admit(
@@ -202,7 +243,13 @@ impl Server {
             admission.probation = None;
         }
         let permit = self.request(tenant)?;
-        let session = Session { cfg, tenant, route };
+        let session = Session {
+            cfg,
+            tenant,
+            route,
+            end: ends.session,
+            idle: Duration::from_secs(10),
+        };
         self.metrics.event(format!(
             "route tenant={} class={:?} protocol={:?} version={}",
             tenant.name, route.class, route.protocol, cfg.version
@@ -332,6 +379,7 @@ impl Server {
             Form::Inner
         };
         loop {
+            let idle_end = Instant::now() + s.idle;
             // No request is outstanding here. Unsolicited origin bytes can never
             // be the response to the next client request, even with pipelining.
             let ready = tokio::select! {
@@ -341,23 +389,31 @@ impl Server {
                     Ok(bytes) if !bytes.is_empty()=>Err(Failure(0)),
                     _=>Ok(()),
                 },
-                ready=read(client,&mut buf.request,Duration::from_secs(10))=>ready?,
+                ready=read(client,&mut buf.request,idle_end)=>ready,
             };
-            if !ready || *s.cfg.retired.borrow() {
+            if ready == Ok(false) || ready.is_ok() && *s.cfg.retired.borrow() {
                 break;
             }
-            let _permit = self.request(s.tenant)?;
-            let req = http::request(&buf.request, form, &mut buf.wire)?;
-            let policy_timer = self.metrics.counts.policy.timer();
-            if form == Form::Proxy {
-                let (tenant, route) = s.cfg.select(&req)?;
-                if !std::ptr::eq(tenant, s.tenant) || !std::ptr::eq(route, s.route) {
+            let parsed = ready.and_then(|_| http::request(&buf.request, form, &mut buf.wire));
+            let selected = parsed.and_then(|req| {
+                let _timer = self.metrics.counts.policy.timer();
+                if form == Form::Proxy {
+                    let (tenant, route) = s.cfg.select(&req)?;
+                    if !std::ptr::eq(tenant, s.tenant) || !std::ptr::eq(route, s.route) {
+                        return Err(Failure(403));
+                    }
+                } else if !s.route.matches(req.host, req.port) {
                     return Err(Failure(403));
                 }
-            } else if !s.route.matches(req.host, req.port) {
-                return Err(Failure(403));
+                Ok(req)
+            });
+            // As for the first request: nothing late is judged or charged.
+            self.live(s.end)?;
+            if Instant::now() >= idle_end {
+                return Err(Failure(408));
             }
-            drop(policy_timer);
+            let req = selected?;
+            let _permit = self.request(s.tenant)?;
             if self
                 .exchange(s, &req, &mut buf.response, &mut buf.wire, client, origin)
                 .await?
@@ -418,5 +474,205 @@ impl Server {
         })
         .await
         .map_err(|_| Failure(0))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::{Class, Isolation, Limits};
+    use tokio::{io::AsyncReadExt, net::TcpListener};
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    const LONG: Duration = Duration::from_secs(60);
+
+    /// One tenant without DNS capacity, so an accepted request ends in 503.
+    fn lab() -> (Snapshot, Server) {
+        let quota = Quota::new(Reserve {
+            connections: 1,
+            requests: 1,
+            dns: 0,
+            handshakes: 0,
+            buffered_bytes: 0,
+            yara: 0,
+            clam: 0,
+            waiters: 0,
+        });
+        let mut tenant = Tenant::fixture(TOKEN, quota);
+        tenant.routes.push(Route {
+            host: "origin.test".into(),
+            port: 8000,
+            protocol: Protocol::Http,
+            class: Class::A,
+            tls: None,
+            cache: None,
+            scan_unknown: false,
+        });
+        let cfg = Snapshot::fixture(vec![tenant], Limits::default(), Isolation::Required);
+        let server = Server::new(&cfg, Metrics::start());
+        (cfg, server)
+    }
+    fn head(token: &str) -> String {
+        format!(
+            "GET http://origin.test:8000/ HTTP/1.1\r\nHost: origin.test:8000\r\n\
+             Proxy-Authorization: Bearer {token}\r\n\r\n"
+        )
+    }
+
+    // The head is readable and the deadline over before the first poll, exactly what
+    // a stalled process finds when it resumes. No sleep and no race is involved.
+    #[tokio::test]
+    async fn credentials_are_not_accepted_after_a_deadline() {
+        let bare_line_end = "GET http://origin.test:8000/ HTTP/1.1\n";
+        let unfinished = &head(TOKEN)[..60];
+        let mut cases = Vec::new();
+        for (request, on_time) in [
+            (head(TOKEN).as_str(), 503),
+            (&head(&TOKEN.replace('0', "1")), 407),
+            (&head("malformed"), 407),
+            (bare_line_end, 400),
+        ] {
+            cases.push((request.to_owned(), false, false, Some(on_time)));
+            cases.push((request.to_owned(), false, true, None));
+            cases.push((request.to_owned(), true, false, Some(408)));
+            cases.push((request.to_owned(), true, true, None));
+        }
+        // Without the deadline this one would wait for the rest.
+        cases.push((unfinished.to_owned(), true, false, Some(408)));
+        cases.push((unfinished.to_owned(), true, true, None));
+        for (request, auth_over, session_over, code) in cases {
+            let (cfg, server) = lab();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap())
+                .await
+                .unwrap();
+            let (stream, _) = listener.accept().await.unwrap();
+            client.write_all(request.as_bytes()).await.unwrap();
+            stream.readable().await.unwrap();
+            let Ok(ticket) = server.unauthenticated.arrive() else {
+                panic!("free budget")
+            };
+            let (permit, started) = server.admit(ticket, &stream).await.unwrap();
+            let auth = Duration::from_millis(cfg.limits.auth_ms);
+            let started = if auth_over {
+                started - auth
+            } else {
+                started + LONG
+            };
+            let now = Instant::now();
+            let end = if session_over { now } else { now + LONG };
+            server.serve(&cfg, stream, permit, started, end).await;
+            let mut answer = String::new();
+            client.read_to_string(&mut answer).await.unwrap();
+            let case = format!("late: {auth_over} {session_over} {request}");
+            let reply = code.map_or(String::new(), |code| format!("HTTP/1.1 {code}"));
+            assert!(answer.starts_with(&reply), "{case} {answer}");
+            assert_eq!(answer.is_empty(), code.is_none(), "{case} {answer}");
+            let quota = &cfg.tenants[0].quota;
+            let admitted = quota.admitted.load(Relaxed);
+            assert_eq!(admitted, u64::from(code == Some(503)), "{case}");
+            assert_eq!(quota.connections.used(), 0);
+            assert_eq!(server.unauthenticated.active.used(), 0);
+            let counts = &server.metrics.counts;
+            assert_eq!(
+                (
+                    counts.auth_timeout.load(Relaxed),
+                    counts.expired.load(Relaxed)
+                ),
+                (
+                    u64::from(auth_over && !session_over),
+                    u64::from(session_over)
+                ),
+                "{case}"
+            );
+        }
+    }
+
+    // Plain requests authenticate again. Inspected ones rely on their CONNECT.
+    #[tokio::test]
+    async fn a_later_request_is_not_accepted_after_a_deadline() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Late {
+            No,
+            Idle,
+            Session,
+            Both,
+        }
+        let plain = |token: &str| (Protocol::Http, head(token));
+        let inner = |host| {
+            let text = format!("GET / HTTP/1.1\r\nHost: {host}:8000\r\n\r\n");
+            (Protocol::Connect, text)
+        };
+        for ((protocol, request), on_time) in [
+            (plain(TOKEN), None),
+            (plain(&TOKEN.replace('0', "1")), Some(407)),
+            (plain("malformed"), Some(407)),
+            (inner("origin.test"), None),
+            (inner("other.test"), Some(403)),
+            ((Protocol::Connect, "GET / HTTP/1.1\n".into()), Some(400)),
+        ] {
+            for (late, full) in [
+                (Late::No, false),
+                (Late::No, true),
+                (Late::Idle, false),
+                (Late::Idle, true),
+                (Late::Session, false),
+                (Late::Session, true),
+                (Late::Both, false),
+            ] {
+                let case = format!("{late:?} full={full} {request}");
+                let (mut cfg, server) = lab();
+                cfg.tenants[0].routes[0].protocol = protocol;
+                let tenant = &cfg.tenants[0];
+                let _busy = full.then(|| tenant.quota.requests.enter(1).unwrap());
+                let (mut client, inner) = tokio::io::duplex(4096);
+                let (mut origin, upstream) = tokio::io::duplex(4096);
+                client.write_all(request.as_bytes()).await.unwrap();
+                let now = Instant::now();
+                let session = Session {
+                    cfg: &cfg,
+                    tenant,
+                    route: &tenant.routes[0],
+                    end: if matches!(late, Late::Session | Late::Both) {
+                        now
+                    } else {
+                        now + LONG
+                    },
+                    idle: if matches!(late, Late::Idle | Late::Both) {
+                        Duration::ZERO
+                    } else {
+                        LONG
+                    },
+                };
+                let (result, sent) = tokio::join!(
+                    async {
+                        let (mut inner, mut upstream) =
+                            (BufReader::new(inner), BufReader::new(upstream));
+                        server
+                            .more(&session, Buffers::default(), &mut inner, &mut upstream)
+                            .await
+                    },
+                    // The origin leaves without a reply, which ends an accepted request.
+                    async {
+                        let mut sent = [0; 16];
+                        let n = origin.read(&mut sent).await.unwrap();
+                        drop(origin);
+                        n
+                    }
+                );
+                let code = match late {
+                    Late::Session | Late::Both => 0,
+                    Late::Idle => 408,
+                    Late::No => on_time.unwrap_or(if full { 503 } else { 502 }),
+                };
+                assert_eq!(result, Err(Failure(code)), "{case}");
+                let accepted = code == 502;
+                assert_eq!(sent > 0, accepted, "{case}");
+                let admitted = tenant.quota.admitted.load(Relaxed);
+                assert_eq!(admitted, u64::from(accepted), "{case}");
+                let expired = server.metrics.counts.expired.load(Relaxed);
+                assert_eq!(expired, u64::from(code == 0), "{case}");
+            }
+        }
     }
 }
