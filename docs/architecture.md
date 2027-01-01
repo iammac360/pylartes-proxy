@@ -1,6 +1,6 @@
 # Pylartes architecture · Phase 2
 
-Review updated 2026-12-31. The [audit](security-audit.md) maps these boundaries to code. [Delivery gates](roadmap.md) and the [measurement contract](performance.md) separate the first executable subset from future capabilities.
+Review updated 2027-01-01. The [audit](security-audit.md) maps these boundaries to code. [Delivery gates](roadmap.md) and the [measurement contract](performance.md) separate the first executable subset from future capabilities.
 
 ## Trust and execution boundaries
 
@@ -20,8 +20,8 @@ flowchart LR
   F -->|strict unknown or exhausted| X
   F -->|requires full verdict| B[Hold body under byte permit]
   B --> V{Equivalent cached verdict?}
-  V -->|miss| Y[Selected YARA-X worker]
-  V -->|AV only| D[Isolated clamd over Unix socket]
+  V -->|miss| Y[Tenant YARA-X slot]
+  V -->|AV only| D[Tenant clamd slot over Unix socket]
   Y -->|AV required| D
   V -->|hit| J[Final decision]
   Y --> J
@@ -46,9 +46,9 @@ Ingress remains loopback only. Deploy as a non-root sidecar, one instance per tr
 
 The HTTP parser is httparse with a restrictive framing policy described by [ADR 006](adr/006-framing-reload-and-trust.md). Read CRLF-delimited heads up to 16 KiB and 64 fields. Process one exchange at a time per client. Reject unsolicited buffered response bytes and monitor the idle origin before sending another request. Bodyless responses and resets force close. Errors after committing a hop can only close that stream. The data plane never buffers an entire tunnel. The [M0 transition tests](security-audit.md#follow-up-validation--2026-12-31) exercise a truncated response with a queued request, cancellation after a verdict and a fatal alert after CONNECT.
 
-Accept only a fully checked candidate with unchanged listener and limits. Atomically swap it and notify retired sessions. Stop idle requests and opaque relays, reject stale cache hits, and check again before each body or header release. A release already admitted may finish. An in-flight CPU worker keeps its owned memory and worker permits. Defer another candidate while an old session generation drains. Separate tenants never share verdicts or upstream sockets. No background reconciliation or automatic retry occurs.
+Accept only a fully checked candidate with unchanged listener and limits. Atomically swap it and notify retired sessions. Stop idle requests and opaque relays, reject stale cache hits, and check again before each body or header release. A release already admitted may finish. An in-flight scan keeps its scanner permits until the slot supervisor confirms that its child is idle or reaped. Defer another candidate while an old session generation drains. Separate tenants never share verdicts or upstream sockets. No background reconciliation or automatic retry occurs.
 
-[ADR 007](adr/007-measured-buffers-and-probes.md) budgets 8 KiB upload and 32 KiB download relay buffers per opaque tunnel, 16 KiB for the inspected origin reader and 32 KiB for the plain origin reader. Session and request caps are global. The event queue holds 1,024 messages and sheds excess. Counters, byte gauges and fixed-bucket histograms are sampled locally over SIGUSR1. The exporter has no listener. Graceful exit stops admission and waits up to three seconds for network tasks, then cancels them and bounds telemetry and runtime shutdown waits.
+[ADR 007](adr/007-measured-buffers-and-probes.md) budgets 8 KiB upload and 32 KiB download relay buffers per opaque tunnel, 16 KiB for the inspected origin reader and 32 KiB for the plain origin reader. Session and request caps apply globally and, with [reservations](tenant-capacity.md), per tenant. The event queue holds 1,024 messages and sheds excess. Counters, byte gauges and fixed-bucket histograms are sampled locally over SIGUSR1. The exporter has no listener. Graceful exit stops admission and waits up to three seconds for network tasks, then cancels them and bounds telemetry and runtime shutdown waits.
 
 ### Decisions and inspection
 
@@ -63,11 +63,11 @@ Accept only a fully checked candidate with unchanged listener and limits. Atomic
 
 Use the official [Rust compiler](https://docs.rs/yara-x/1.25.0/yara_x/struct.Compiler.html) and [scanner](https://docs.rs/yara-x/1.25.0/yara_x/struct.Scanner.html). Import trusted source with a tenant namespace, revision, unique rule ID, severity, module allowlist, fixtures and performance budget. Start with a constrained literal rule format with generated conditions. Exclude raw includes, modules, empty/short atoms, wildcards, regex, large pattern sets and user expressions. For broader syntax require AST checks for atom quality, overlapping matches, loops, expensive conditions and mandatory representative and adversarial profiles. Treat compiler warnings as failures. Compile the candidate off the network runtime, scan positive and benign fixtures, check time and matches, assign a content version, then publish the exact tested artifact atomically. Never recompile per request. Retain active rules on failure. Restore the previous validated source through the same pipeline to roll back. Track matches by bounded identifiers, generation, severity, errors, duration and timeouts. Review false positives before rollout.
 
-A scanner borrows rules and is worker-local. Hold a generation while it executes. Reuse across jobs only if measured, with no sharing of mutable scanners. Enable the profiling feature in an offline lab to attribute expensive rules. Fast scan can omit later pattern occurrences for existence-only patterns. Keep it disabled when offsets, counts or full evidence are needed. Apply input and match limits only with compatible rules. The engine timeout is cooperative. Enforce a separate caller deadline, never release a running job's permits on caller cancellation, and add process isolation for hard termination before accepting untrusted rules.
+A scanner borrows rules and is worker-local. Hold a generation while it executes. Reuse across jobs only if measured, with no sharing of mutable scanners. Enable the profiling feature in an offline lab to attribute expensive rules. Fast scan can omit later pattern occurrences for existence-only patterns. Keep it disabled when offsets, counts or full evidence are needed. Apply input and match limits only with compatible rules. The engine timeout is cooperative. Enforce a separate caller deadline, never release a running job's permits on caller cancellation, and run production scans in a [supervised slot](scanner-slots.md) that is killed at its deadline. In-process scanning is limited to the lab build. Rules still have to come from a trusted operator.
 
 ## ClamAV
 
-Use a separate persistent daemon per trust boundary. Restrict Unix socket permissions. Check PING, VERSION, database readiness and freshness, daemon size limits and a known-positive health fixture operationally. A stale or untrusted database is a deployment failure. Cap active commands below daemon capacity. [INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html) uses a NUL-framed command, big-endian length chunks, zero terminator and a bounded NUL reply. Accept only an exact clean response. FOUND blocks. Unknown, oversized, missing, truncated, timeout and daemon failures deny. Use one fresh socket per command. Issue PING and VERSION together, then INSTREAM, then VERSION again on a clean response. Require a single NUL-terminated frame and EOF under one deadline. Budget two concurrent sockets per clamd slot. Future work can compare IDSESSION reuse with response ID correlation, concurrent reply draining and discard on protocol error. Compare FILDES only for pre-existing immutable spools on supported Unix hosts. Never spawn a scanner per object. Measure queue, execution, bytes, daemon CPU and peak memory separately. Configure daemon scan limits to alert on exceeded limits. Verify configuration and signatures outside the proxy too.
+Use a separate persistent daemon per trust boundary. Required isolation accepts only a private daemon owned by a supervised slot. A shared operator daemon needs `isolation = "preview"`. Restrict Unix socket permissions. Check PING, VERSION, database readiness and freshness, daemon size limits and a known-positive health fixture operationally. A stale or untrusted database is a deployment failure. Cap active commands below daemon capacity. [INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html) uses a NUL-framed command, big-endian length chunks, zero terminator and a bounded NUL reply. Accept only an exact clean response. FOUND blocks. Unknown, oversized, missing, truncated, timeout and daemon failures deny. Use one fresh socket per command. Issue PING and VERSION together, then INSTREAM, then VERSION again on a clean response. Require a single NUL-terminated frame and EOF under one deadline. Budget two concurrent sockets per clamd slot. Future work can compare IDSESSION reuse with response ID correlation, concurrent reply draining and discard on protocol error. Compare FILDES only for pre-existing immutable spools on supported Unix hosts. Never spawn a scanner per object. Measure queue, execution, bytes, daemon CPU and peak memory separately. Configure daemon scan limits to alert on exceeded limits. Verify configuration and signatures outside the proxy too.
 
 ## Allocation, concurrency and backpressure
 
@@ -75,17 +75,17 @@ Prefer safe Rust, borrowed header slices, bounded reusable connection buffers, i
 
 | Resource | Preview control | Exhaustion |
 |---|---|---|
-| Network | Tokio readiness loop, bounded accepted sessions, sequential requests per connection, absolute deadlines | shed connections, 503 for admitted overload, close on partial output |
-| DNS | permit retained by resolver until blocking operation exits | deny on timeout or saturation |
+| Network | Tokio readiness loop, bounded unauthenticated and tenant sessions, sequential requests per connection, absolute deadlines | shed connections, 503 for admitted overload, close on partial output |
+| DNS | tenant and global permit retained by resolver until blocking operation exits | deny on timeout or saturation |
 | TLS | handshake slots and deadlines separate from tunnel lifetime | deny and close |
-| Payload | per-object hard cap and global byte semaphore | 413 or deny before release |
-| YARA-X | limited blocking jobs and bounded waiters, deadline | 503 or timeout, keep worker permit |
-| clamd | async socket I/O with independent slots, bounded waiters and deadline | fail closed |
+| Payload | per-object hard cap, tenant and global byte budgets | 413 or deny before release |
+| YARA-X | one supervised child per tenant slot, bounded tenant FIFO, deadline | 503 or 504, kill and reap before the permit returns |
+| clamd | one supervised private daemon per tenant slot, bounded tenant FIFO, deadline | 503 or 504, kill and reap before the permit returns |
 | Telemetry | atomics, bounded nonblocking event channel, independent consumer | count overflow, external durable audit required for regulated use |
 | Configuration | serialized candidate builds outside network hot path | retain last valid state |
 | Disk | zero temporary payload quota | reject spill |
 
-Tie pending work to admitted requests. Do not enqueue a task just to wait for a connection permit. Stop reading when downstream stalls. Bound ordered shutdown, connection age and idle reads. Add per-tenant fairness before shared multi-tenant production. Export redacted counters and histograms to OpenTelemetry outside the hot path after measuring export cost. No high-cardinality request labels.
+Tie pending work to admitted requests. Do not enqueue a task just to wait for a connection permit. Stop reading when downstream stalls. Bound ordered shutdown, connection age and idle reads. Several tenants need explicit [non-borrowing reservations](tenant-capacity.md) under required isolation. They bound admission, not CPU or bandwidth. Export redacted counters and histograms to OpenTelemetry outside the hot path after measuring export cost. No high-cardinality request labels.
 
 ## Verdict cache
 

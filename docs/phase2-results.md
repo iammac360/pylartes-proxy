@@ -2,7 +2,7 @@
 
 The [M0 exit register](m0-exit.md) records the subsequent 18-test security run, repeated real daemon stalls and recovery, two-tenant pressure, hosted protection checks and the remaining acceptance criteria. Earlier counts below describe their respective runs.
 
-**Pylartes remains an engineering preview. M0 is open.** The local checks below cover the current branch. Container, isolation and dedicated performance gates still prevent release sign-off.
+**Pylartes remains an engineering preview. M0 is open.** Supervised scanner slots and tenant reservations were added on 2027-01-01 and passed their local tests. The [exit assessment](m0-exit.md#scanner-and-tenant-isolation--2027-01-01) holds that evidence. Sections below predate them. Live container and service validation, dedicated performance and hosted checks still prevent release sign-off.
 
 ## M0 evidence remediation
 
@@ -17,7 +17,7 @@ The lab now unwinds partial construction and joins owned servers. Interrupted re
 | Passed | Local v2 smoke checks completed 198 requests in 14 cells, 330 in 24 real-scanner cells and 330 in 24 allocation-instrumented cells. The two separate 64-attempt saturation trials reconciled and recovered. A forced scanner stall produced one attempted request, zero completions, one request timeout and one overlapping scanner timeout. The gate rejected the incomplete report. |
 | Partial | Container script syntax and imports from the allowed build context passed. The runtime image configuration is unchanged. These short local runs exercise reporting and provide no authoritative latency comparison. |
 | Blocked | No reachable Docker engine, dedicated benchmark runner or qualified peer deployment. Recapture both reviewed baselines on the dedicated runner. |
-| Not implemented | Isolated scanner termination and per-tenant fairness guarantees. |
+| Not implemented at the time | Isolated scanner termination and per-tenant fairness guarantees. Both were added on 2027-01-01. |
 | Not assessed | Hosted checks and release provenance for these local edits. |
 
 ## M0 follow-up · 2026-12-31
@@ -34,7 +34,7 @@ The proxy was renamed after the original Phase 2 trials. This follow-up changes 
 | Language rerun | Rust 1.100.1 and Blood 0.0.26 both passed [five differential workloads](../bench/results/m0/blood.json) on synthetic inputs. Rust recorded lower median batch latency for each. Blood remains isolated. |
 | Partially validated | The fault test establishes transport loss before a verdict. Internal scanner failure after complete submission, hard preemption, multi-tenant load over long periods, production signatures and full HTTP conformance remain unverified. Shared-host observations cannot close the performance gate. |
 | Blocked | No reachable Linux Docker engine, dedicated runner or qualified equivalent peer deployments here. Local checks do not establish hosted CI status for these edits. |
-| Not implemented | Hard isolation of YARA workers, per-tenant scheduling guarantees, alternate networking reactors and expanded HTTP support. [M0 exit criteria](roadmap.md) still apply before the next platform milestone. |
+| Not implemented at the time | Hard isolation of YARA workers and per-tenant guarantees, both added on 2027-01-01. Still absent: alternate networking reactors and expanded HTTP support. [M0 exit criteria](roadmap.md) still apply before the next platform milestone. |
 
 ## Original hardening and trials · 2026-12-30
 
@@ -82,4 +82,4 @@ Dedicated hardware was unavailable. No authoritative tail, allocator or confiden
 
 ### Not implemented
 
-Full HTTP/1.1, chunked streaming, HTTP/2, dynamic signing, intercepted mTLS, archive extraction, quarantine, disk spooling, durable audit, automatic signature freshness, process-isolated YARA, per-tenant scheduling guarantees and an io_uring comparison remain outside this milestone. No Blood code was introduced in the proxy. See the [Phase 3 roadmap](roadmap.md).
+Full HTTP/1.1, chunked streaming, HTTP/2, dynamic signing, intercepted mTLS, archive extraction, quarantine, disk spooling, durable audit, automatic signature freshness, and an io_uring comparison remain outside this milestone. Process-isolated YARA and tenant reservations were added on 2027-01-01. No Blood code was introduced in the proxy. See the [Phase 3 roadmap](roadmap.md).

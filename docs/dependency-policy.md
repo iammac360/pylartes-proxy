@@ -9,7 +9,7 @@
 
 ### 1.1 Direct Rust Dependencies (`Cargo.toml` / `Cargo.lock`)
 
-Total locked Rust graph: **243 crates** in `Cargo.lock` (16 direct + 227 transitive/build/proc-macro) and **16 crates** in `fuzz/Cargo.lock`.
+Total locked Rust graph: **243 crates** in `Cargo.lock` (17 direct + 226 transitive/build/proc-macro) and **16 crates** in `fuzz/Cargo.lock`.
 
 | Crate | Spec | Locked | Latest Stable (2026-12-30) | Kind / Feature | Security / Function Role | License | Status |
 |---|---|---|---|---|---|---|---|

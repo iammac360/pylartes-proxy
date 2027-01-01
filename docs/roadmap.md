@@ -1,6 +1,6 @@
 # Pylartes Proxy Strategic Roadmap & Delivery Gates
 
-**Last Updated:** 2026-12-31<br>
+**Last Updated:** 2027-01-01<br>
 **Implementation Reference:** Rust (`pylartes` crate/binary; Blood remains an isolated experimental track under `experiments/blood/` per [ADR 001](decisions.md))  
 **Status Taxonomy:** `Proposed` · `Planned` · `Blocked` · `In progress` · `Verified` · `Completed`
 
@@ -34,7 +34,7 @@ Pylartes Proxy is evolving from a hardened Rust forward proxy into a **cloud-nat
 
 ### Phase 2 · Hardening Review (Tracked as M0) — `In progress`
 
-The [Phase 2 result register](phase2-results.md), [security audit](security-audit.md), [performance analysis](performance-analysis.md), [ADR 006](adr/006-framing-reload-and-trust.md), and [ADR 007](adr/007-measured-buffers-and-probes.md) record completed local hardening (generation retirement on reload, idle-origin surplus rejection, `inspection_ca` chain verification, `clamd` single-reply and version fencing, `h11` differential security tests, overlapping `clamd` probes, and measured relay/TLS buffers) and the follow-up failure and latency tests. Live container validation, authoritative tail measurements, isolated scanner termination and per-tenant fairness are still release blockers.
+The [Phase 2 result register](phase2-results.md), [security audit](security-audit.md), [performance analysis](performance-analysis.md), [ADR 006](adr/006-framing-reload-and-trust.md), and [ADR 007](adr/007-measured-buffers-and-probes.md) record completed local hardening (generation retirement on reload, idle-origin surplus rejection, `inspection_ca` chain verification, `clamd` single-reply and version fencing, `h11` differential security tests, overlapping `clamd` probes, and measured relay/TLS buffers) and the follow-up failure and latency tests. [Scanner slots](adr/013-bounded-scanner-workers.md) and [tenant reservations](adr/014-tenant-capacity.md) are implemented and tested locally. Live container and service validation, authoritative tail measurements, hosted checks and sign-off are still release blockers.
 
 ---
 
@@ -68,7 +68,7 @@ Non-destructive release-engineering workstream running in parallel without block
 - **Dependencies:** Phase 1 (`Completed`); Phase 2 in-progress artifacts ([docs/phase2-results.md](phase2-results.md), [docs/security-audit.md](security-audit.md), [docs/performance-analysis.md](performance-analysis.md)).
 - **Implementation tasks:**
   - Extend the tested protocol transitions to full conformance coverage. The local suite now checks pipelined truncation, cancellation during inspected output, fatal TLS alerts and repeated valid and invalid trust rotations.
-  - Verify per-tenant capacity limits and hard YARA worker termination. Repeat real daemon death and replacement, byte-pressure recovery and snapshot churn under sustained multi-tenant load.
+  - Verify scanner slots under a live service manager with production signatures. Repeat the tenant soak with ClamAV on dedicated hosts.
   - Execute live Linux Docker validation (`tests/container.sh`, Trivy scan, UID 65532 secret mounts/rotation).
   - Repeat [the origin placement and daemon timing controls](performance-analysis.md) on dedicated hosts. Attribute remaining integrated AV and HTTP tails, probe socket demand and tunnel context switches before approving any regression.
   - Capture dedicated-hardware P50/P95/P99/P99.9 baselines (≥100,000 observations per gated p99.9 cell, 7 paired repetitions, open-loop + closed-loop mixes, allocation profiles).
@@ -82,7 +82,7 @@ Non-destructive release-engineering workstream running in parallel without block
 - **Performance budgets:** Meets provisional warm-path budgets in [docs/performance-budget.md](performance-budget.md) (HTTP added p50 <500 µs / p99 <2 ms; CONNECT p50 <1 ms / p99 <3 ms; inspected TLS p50 <2 ms / p99 <5 ms) with regressions either fixed or explicitly accepted via ADR.
 - **Security risks:** Request smuggling on edge transitions, cross-tenant state leakage on reload, scanner fail-open under saturation, stale AV signature race, unvalidated container runtime posture.
 - **Exit gates:** Signed-off [docs/phase2-results.md](phase2-results.md) & [docs/security-audit.md](security-audit.md) with zero Critical/High open issues; green Linux Docker CI; recorded dedicated baseline JSONs.
-- **Status:** `In progress` — local evidence expanded on 2026-12-31. Release sign-off remains pending.
+- **Status:** `In progress` — local evidence expanded on 2027-01-01. Release sign-off remains pending.
 
 ---
 

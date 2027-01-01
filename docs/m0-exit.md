@@ -1,6 +1,6 @@
-# Phase 2 M0 exit assessment · 2026-12-31
+# Phase 2 M0 exit assessment · updated 2027-01-01
 
-**NO-GO.** This is an engineering preview. Neither M1 implementation nor release is approved. This assessment starts at clean commit `5870f8643bb67f6c7b64d98162cdd57a03b6c1d6` on `feat/pylartes-proxy-hardening`. The tracking branch and the remote branch API both reported `f7fe734`. The three remediation commits were local. Tests described below include the validation edits made since that baseline. No production configuration, Rust code or repository settings changed.
+**NO-GO.** This is an engineering preview. Neither M1 implementation nor release is approved. The register below includes the [scanner and tenant isolation follow-up](#scanner-and-tenant-isolation--2027-01-01), which changed Rust code and the configuration format. The original assessment started at clean commit `5870f8643bb67f6c7b64d98162cdd57a03b6c1d6` on `feat/pylartes-proxy-hardening`. The tracking branch and the remote branch API both reported `f7fe734`. The three remediation commits were local. That first pass changed tests and documentation only. No repository settings changed in either pass.
 
 ## Exit register
 
@@ -8,12 +8,12 @@ Status applies to the exact scope named. A passing fault test can demonstrate an
 
 | Gate | Status | Evidence | Remaining acceptance test and dependency |
 |---|---|---|---|
-| Local build and regression | Passed | Both formats, Clippy, 19 default and 18 all-feature Rust test executions, 18 security tests, isolated production-mode test | Maintainer must reproduce on the candidate SHA. Counts overlap between builds. |
+| Local build and regression | Passed | Both formats, Clippy, 27 default and 26 all-feature Rust test executions, 18 security, 13 slot and 10 tenant tests, isolated production-mode test | Maintainer must reproduce on the candidate SHA. Counts overlap between builds. |
 | Protocol coverage | Partial | h11 differential, negative transitions, 200,000 framing fuzz executions | Protocol owner to review conformance of all supported transitions and unsupported grammar. No claim of full HTTP/1.1 coverage. |
-| Mandatory inspection failure handling | Partial | Concurrent withheld verdicts, readiness stalls, unavailable daemon, interrupted upload, reload and recovery deny before release | Test post-submission daemon death, worker faults and resource ceilings on the isolated design. |
-| Hard scanner termination | Not Implemented | Blocking YARA and independently running daemon work can survive a caller timeout | Security and platform owners to approve [ADR 013](adr/013-bounded-scanner-workers.md), then prove deadline enforcement and reaping. |
-| Tenant fairness | Not Implemented | Ten cross-tenant queue denials and a cross-tenant byte denial in controlled tests | Approve [ADR 014](adr/014-tenant-capacity.md) and pass its bounded service and saturation criteria. |
-| Resource stability | Partial | Short pressure tests release bytes and both 64-attempt trials recover | Systems team to measure RSS, worker resources and queue depth through sustained saturation, rotation and cancellation. |
+| Mandatory inspection failure handling | Partial | Concurrent withheld verdicts, readiness stalls, unavailable daemon, interrupted upload, reload and recovery deny before release | Worker death, stalls, stale replies, PID and memory exhaustion now deny on the slot design. Production signatures and the deployed unit remain untested. |
+| Hard scanner termination | Partial | Implemented per [ADR 013](adr/013-bounded-scanner-workers.md). A stuck child is killed and reaped at its deadline before the proxy frees the permit. 100 kill and recovery cycles per engine and a disposable cgroup test passed | Platform owner to verify the systemd unit on a live host, including restart, OOM, socket ownership and `/dev/shm`. Export kill and reap counters. Security owner to sign off. |
+| Tenant fairness | Partial | Implemented as non-borrowing reservations per [ADR 014](adr/014-tenant-capacity.md). The other tenant kept its full reservation in every pressure test and in two 10-minute soaks | Repeat the soak with ClamAV, a slow resolver and dedicated hosts. Bound anonymous clients at ingress. Capacity owner to size reservations and sign off. |
+| Resource stability | Partial | Two 10-minute asymmetric soaks with rotation, stalls and cancellation held every cap and returned to idle. Proxy memory peaked at 60 MiB and rose by 4 MiB over the second half of one run | Systems team to repeat for longer on dedicated hosts with production signatures and measure worker and database memory. |
 | Container configuration | Partial | Pinned build/runtime bases, explicit UID/GID, script syntax and native denial probe checked | Validate deployed secret ownership, rotation, effective resource limits and redacted logs on Linux. |
 | Live container, Trivy and SBOM | Blocked | No reachable Linux engine here | Platform owner to retain successful Linux suite, scan reports and image-linked SBOM. |
 | Evidence integrity | Passed | 31 benchmark and fixture tests on each interpreter, two v2 smoke matrices verified with checksums | Retain failed attempts as incomplete evidence. Never promote smoke output. |
@@ -59,6 +59,60 @@ cargo test --locked --release --target-dir target --no-default-features --test d
 Create `bench/runs` first and use a fresh child directory for every capture. The two Python interpreters were 3.15.2 and 3.11.18. The default Rust suite includes three HTTP checks in two targets. The fresh fuzz corpus finished with 910 coverage edges and 2,413 features under cargo-fuzz 0.13.2. No crash was observed. The advisory snapshot contained 1,712 entries for checks of 243 root and 16 fuzz dependencies. Duplicate versions and unused license allowances remain cargo-deny warnings.
 
 Three consecutive real-scanner runs used ClamAV 1.5.5. Each paused only its own daemon twice, required empty 504 responses for both tenants per pause, resumed it and verified clean and blocked requests. Each then killed and reaped that daemon before the INSTREAM terminator, required an empty 503 with no upload reaching the origin and verified a replacement. This tests stalled readiness and transport loss. The proxy did not kill the daemon. The fake scanner tests separately hold two complete submissions past their deadlines and verify recovery twice. See [security findings](security-audit.md#m0-exit-findings).
+
+## Scanner and tenant isolation · 2027-01-01
+
+The owner approved both designs for M0 and ruled that shared clamd sockets stay available under `isolation = "preview"` only. Required isolation, the default, rejects them. Each part has its own local commit: `f96a548` for scanner slots and `3823168` for tenant reservations. Nothing was pushed. Hosted checks have not seen either.
+
+| Finding | State | Basis |
+|---|---|---|
+| No independent termination boundary | Closed in code, open for release | Slots enforce the deadline by kill and reap. The live unit, its restart path and its resource limits are unverified |
+| One tenant can exhaust shared capacity | Closed in code after authentication, open for release | Reservations cover every admission resource. New connections share a small pre-authentication budget. CPU and bandwidth remain shared. No dedicated-host evidence |
+
+Reproduce after `cargo build --locked --release --features loopback-lab`, with clamd on PATH.
+
+```sh
+python3 tests/workers.py --clamd --stress
+python3 tests/tenants.py --clamd
+python3 tests/tenants.py --soak 600
+python3 benches/slots.py
+cargo build --locked --release --no-default-features --target-dir target/production
+python3 tests/slot_cgroup.py --disposable target/production/release/pylartes
+```
+
+Two simultaneous 10-minute soaks of the committed code ran twelve abusive clients of tenant A beside one steady client of tenant B, with a supervised YARA slot each. They injected 697 stalled children and 144 reload signals.
+
+| | Soak 1 | Soak 2 |
+|---|---|---|
+| Steady requests, refused | 51,213, none | 51,220, none |
+| Steady p50 / p95 / p99 / max, ms | 1.46 / 2.11 / 2.86 / 20.0 | 1.46 / 2.11 / 2.83 / 37.1 |
+| Noisy tenant 503 / 504 | 24,220 / 195 | 24,096 / 192 |
+| Proxy RSS peak, change between halves | 59.9 MiB, +4.3 MiB | 60.2 MiB, none |
+
+No tenant exceeded a limit and every gauge returned to idle. Ten minutes cannot rule out slow memory growth.
+
+An earlier soak failed. The steady client lost one connection while builds loaded the host. That test gave 13 constantly reconnecting clients a pre-authentication budget of 8. The run did not record the cause. Later runs with a budget of 3 reproduced the same reset for the steady tenant together with counted refusals. The soak now uses a budget of 16 and fails on any such refusal. The effect itself remains: a busy tenant can briefly crowd out new connections of others if `unauthenticated` is [too small](tenant-capacity.md#limits-of-the-guarantee).
+
+Negative controls: without reservations, tenant B is denied by tenant A's load in all three pressure tests. Closing the connection before reaping fails the slot test. Releasing the tenant permit before the global one produced 21,790 false refusals in the re-entry test.
+
+Both changes were reviewed read-only by fresh agents that had not written the code, with no Critical or High finding left open. A second reviewer re-checked the fixes to the tenant change and raised four Low findings. Three are fixed: scanner ceiling refusals were never counted, the descriptor check ignored lookups, and the shared-mode drop order could cause a spurious 503. The fourth remains open: hosted CI does not run the slot or tenant suites, and changing workflows needs separate approval. The edits made after that re-check, including the new counter for sockets refused before authentication, were tested but not reviewed again. The reviewers belong to the same model family as the author of the final version, because other providers were unavailable. This is no substitute for human sign-off.
+
+### Diagnostic cost
+
+Shared WSL2 host, closed loop, one client in nearly every case, loopback, synthetic content. These numbers show direction only and cannot qualify a budget.
+
+Six alternating pairs of the full matrix compared `837683c` with the reservation build before its last accounting fixes, both scanning in-process or with a shared daemon. All 34,320 paired attempts completed. No case moved consistently: the new build was slower in at most four of six pairs. Median added p50 for 1 KiB HTTP was 84 µs before and 89 µs after, inside the 81 to 106 µs run-to-run spread. Peak memory rose by 0.1 to 0.5 MiB.
+
+Supervised slots do add cost. Three repeats per cell, same binary, median of p50s:
+
+| Case | Added p50, in-process or shared → slot | Requests/s |
+|---|---|---|
+| YARA, 1 KiB | 202 → 367 µs | 2,175 → 1,616 |
+| YARA, 1 MiB | 479 → 1,105 µs | 1,044 → 638 |
+| ClamAV, 1 KiB | 694 → 856 µs | 1,025 → 910 |
+| ClamAV, 1 MiB | 6,041 → 6,109 µs | 158 → 149 |
+
+Each slot also needs its own supervisor, child and, for ClamAV, a full copy of the signature database.
 
 ## Container runbook
 
