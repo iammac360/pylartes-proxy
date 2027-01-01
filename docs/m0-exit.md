@@ -8,16 +8,16 @@ Status applies to the exact scope named. A passing fault test can demonstrate an
 
 | Gate | Status | Evidence | Remaining acceptance test and dependency |
 |---|---|---|---|
-| Local build and regression | Passed | Both formats, Clippy, 27 default and 26 all-feature Rust test executions, 18 security, 13 slot and 10 tenant tests, isolated production-mode test | Maintainer must reproduce on the candidate SHA. Counts overlap between builds. |
+| Local build and regression | Passed | Both formats, Clippy, Rust tests in default, all-feature and production builds, 18 security, 15 slot and 12 tenant tests, 15 egress checks on the production build | Maintainer must reproduce on the candidate SHA. Counts overlap between builds. |
 | Protocol coverage | Partial | h11 differential, negative transitions, 200,000 framing fuzz executions | Protocol owner to review conformance of all supported transitions and unsupported grammar. No claim of full HTTP/1.1 coverage. |
 | Mandatory inspection failure handling | Partial | Concurrent withheld verdicts, readiness stalls, unavailable daemon, interrupted upload, reload and recovery deny before release | Worker death, stalls, stale replies, PID and memory exhaustion now deny on the slot design. Production signatures and the deployed unit remain untested. |
-| Hard scanner termination | Partial | Implemented per [ADR 013](adr/013-bounded-scanner-workers.md). A stuck child is killed and reaped at its deadline before the proxy frees the permit. 100 kill and recovery cycles per engine and a disposable cgroup test passed | Platform owner to verify the systemd unit on a live host, including restart, OOM, socket ownership and `/dev/shm`. Export kill and reap counters. Security owner to sign off. |
-| Tenant fairness | Partial | Implemented as non-borrowing reservations per [ADR 014](adr/014-tenant-capacity.md). The other tenant kept its full reservation in every pressure test and in two 10-minute soaks | Repeat the soak with ClamAV, a slow resolver and dedicated hosts. Bound anonymous clients at ingress. Capacity owner to size reservations and sign off. |
-| Resource stability | Partial | Two 10-minute asymmetric soaks with rotation, stalls and cancellation held every cap and returned to idle. Proxy memory peaked at 60 MiB and rose by 4 MiB over the second half of one run | Systems team to repeat for longer on dedicated hosts with production signatures and measure worker and database memory. |
+| Hard scanner termination | Partial | Implemented per [ADR 013](adr/013-bounded-scanner-workers.md). A stuck child is killed and reaped at its deadline before the proxy frees the permit. 100 kill and recovery cycles per engine and a disposable cgroup test passed. Kills, crashes and overdue slots are [counted](scanner-slots.md#telemetry) | Platform owner to verify the systemd unit with the production database on the target operating system. Security owner to sign off. |
+| Tenant fairness | Partial | Implemented as non-borrowing reservations per [ADR 014](adr/014-tenant-capacity.md). The other tenant kept its full reservation in every pressure test and in five 10-minute soaks, two with ClamAV | Repeat with a slow resolver on [dedicated hosts](dedicated-validation.md). Decide on [ADR 015](adr/015-pre-authentication-backpressure.md) and bound anonymous clients at ingress. Capacity owner to size reservations and sign off. |
+| Resource stability | Partial | Five 10-minute asymmetric soaks with rotation, stalls and cancellation held every cap and returned to idle. Proxy memory peaked at 65 MiB with YARA and 32 MiB with ClamAV. The second halves rose by 0 to 6 MiB, so no plateau is proven | Systems team to run the [24-hour soak](dedicated-validation.md#3-workloads) on dedicated hosts with production signatures. |
 | Container configuration | Partial | Pinned build/runtime bases, explicit UID/GID, script syntax and native denial probe checked | Validate deployed secret ownership, rotation, effective resource limits and redacted logs on Linux. |
 | Live container, Trivy and SBOM | Blocked | No reachable Linux engine here | Platform owner to retain successful Linux suite, scan reports and image-linked SBOM. |
 | Evidence integrity | Passed | 31 benchmark and fixture tests on each interpreter, two v2 smoke matrices verified with checksums | Retain failed attempts as incomplete evidence. Never promote smoke output. |
-| Dedicated baseline and tail budgets | Blocked | Shared WSL2, no qualified runner or reviewed v2 baselines available | Performance owner to capture matched baselines, scheduled arrivals, throughput, queue depth, confidence intervals and budgets under [the measurement contract](performance.md). |
+| Dedicated baseline and tail budgets | Blocked | Shared WSL2, no qualified runner or reviewed v2 baselines available. The [plan](dedicated-validation.md) is ready | Performance owner to capture matched baselines, scheduled arrivals, throughput, queue depth, confidence intervals and budgets under [the measurement contract](performance.md). |
 | Equivalent competitors | Blocked | Blood has isolated kernels only. [Peer templates](../bench/peers/README.md) remain unqualified. | Require equivalent independently verified deployments before any proxy ranking. |
 | Local supply chain | Passed | Both locked graphs audited and checked, local Gitleaks and workflow reference checks | Repeat against current advisories and exact candidate tree before handoff. |
 | Hosted protections | Partial | Active main rules, environment reviewers and token policy inspected read-only | Maintainer to decide on independent review requirements and require green container evidence before sign-off. |
@@ -75,9 +75,11 @@ Reproduce after `cargo build --locked --release --features loopback-lab`, with c
 python3 tests/workers.py --clamd --stress
 python3 tests/tenants.py --clamd
 python3 tests/tenants.py --soak 600
+python3 tests/tenants.py --soak 600 --clamd
 python3 benches/slots.py
 cargo build --locked --release --no-default-features --target-dir target/production
 python3 tests/slot_cgroup.py --disposable target/production/release/pylartes
+python3 tests/egress.py local target/production/release/pylartes
 ```
 
 Two simultaneous 10-minute soaks of the committed code ran twelve abusive clients of tenant A beside one steady client of tenant B, with a supervised YARA slot each. They injected 697 stalled children and 144 reload signals.
@@ -95,7 +97,7 @@ An earlier soak failed. The steady client lost one connection while builds loade
 
 Negative controls: without reservations, tenant B is denied by tenant A's load in all three pressure tests. Closing the connection before reaping fails the slot test. Releasing the tenant permit before the global one produced 21,790 false refusals in the re-entry test.
 
-Both changes were reviewed read-only by fresh agents that had not written the code, with no Critical or High finding left open. A second reviewer re-checked the fixes to the tenant change and raised four Low findings. Three are fixed: scanner ceiling refusals were never counted, the descriptor check ignored lookups, and the shared-mode drop order could cause a spurious 503. The fourth remains open: hosted CI does not run the slot or tenant suites, and changing workflows needs separate approval. The edits made after that re-check, including the new counter for sockets refused before authentication, were tested but not reviewed again. The reviewers belong to the same model family as the author of the final version, because other providers were unavailable. This is no substitute for human sign-off.
+Both changes were reviewed read-only by fresh agents that had not written the code, with no Critical or High finding left open. A second reviewer re-checked the fixes to the tenant change and raised four Low findings. Three are fixed: scanner ceiling refusals were never counted, the descriptor check ignored lookups, and the shared-mode drop order could cause a spurious 503. The fourth, that hosted CI did not run the slot or tenant suites, is addressed [below](#telemetry-ci-and-overhead--2027-01-01). The edits made after that re-check, including the new counter for sockets refused before authentication, were tested but not reviewed again. The reviewers belong to the same model family as the author of the final version, because other providers were unavailable. This is no substitute for human sign-off.
 
 ### Diagnostic cost
 
@@ -113,6 +115,55 @@ Supervised slots do add cost. Three repeats per cell, same binary, median of p50
 | ClamAV, 1 MiB | 6,041 → 6,109 µs | 158 → 149 |
 
 Each slot also needs its own supervisor, child and, for ClamAV, a full copy of the signature database.
+
+## Telemetry, CI and overhead · 2027-01-01
+
+This pass added counters, moved the slot and tenant suites into hosted CI and measured the cost of isolation. It changed no verdict, authentication, TLS or admission rule.
+
+| Area | Result | Details |
+|---|---|---|
+| Scanner and tenant telemetry | Added and tested. No measurable cost on a shared host | [Slots](scanner-slots.md#telemetry), [tenants](tenant-capacity.md#observability) |
+| Slot overhead | Wake-ups dominate small objects, copies large ones. The tested optimizations showed no reliable gain and none was adopted | [Investigation](performance-analysis.md#scanner-slot-overhead--2027-01-01) |
+| Before authentication | Once silent sockets fill the `unauthenticated` budget, nearly every new client is shut out. Established sessions are unaffected | [ADR 015](adr/015-pre-authentication-backpressure.md), needs a decision |
+| Dedicated hardware | Plan only | [Validation plan](dedicated-validation.md) |
+
+Three 10-minute soaks ran twelve abusive clients of tenant A beside one steady client of tenant B. Each stalled a child about 350 times and sent 72 reload signals. The first two ran at the same time, before the review fixes. The last ran on the corrected build.
+
+| | YARA | ClamAV 1.5.5, synthetic database | ClamAV, corrected build |
+|---|---|---|---|
+| Steady requests, refused | 50,315, none | 46,279, none | 46,626, none |
+| Steady p50 / p95 / p99 / max, ms | 1.68 / 2.45 / 3.41 / 18.5 | 2.74 / 3.72 / 4.60 / 22.8 | 2.60 / 3.50 / 4.32 / 52.9 |
+| Children killed, permits still held at the end | 289, none | 299, none | 298, none |
+| Proxy memory peak, change between halves | 64.8 MiB, +2.6 MiB | 26.1 MiB, +1.9 MiB | 32.1 MiB, +5.6 MiB |
+| Quiet worker memory peak, change between halves | 16.8 MiB, none | 21.8 MiB, none | 21.6 MiB, none |
+
+Proxy memory was still rising slowly when these runs ended. Allocator arenas may explain that, but ten minutes cannot rule out a slow leak. The 24-hour soak must settle it.
+
+### Review
+
+Two fresh agents reviewed this pass read-only. Both are Claude models, like the author, because reviewers from other providers could not start or had no quota left. The first covered the code of both earlier commits and this pass. It found no Critical or High defect, one Medium and several Low ones:
+
+* Denials inside inspected TLS were missing from the rejection counter. Fixed, with a test that fails on the old build.
+* A report read just before the deadline could be lost. Fixed, with a test that fails on the old build.
+* CI limits could not stop suites that run as root, and interrupted container scripts left resources behind. Fixed.
+* A reload resets the recovery timer, and the service template needs a memory limit suited to the real database. [Documented](scanner-slots.md).
+
+The second agent checked those fixes, the performance conclusions and the documents. It also found no Critical or High defect. Its Medium finding, that several published figures were missing from the linked data, and its Low findings on wording were corrected. The final wording was not reviewed again. This is no substitute for a human or for a reviewer from another model family.
+
+### What hosted CI enforces
+
+The main ruleset requires four checks by name. Workflows run for pull requests, for pushes to main and by hand. A push to a feature branch alone runs none of them.
+
+| Check | Required by the ruleset | Covers |
+|---|---|---|
+| Format, Lint, Unit & Integration Tests | Yes | Rust tests, functional and security suites, scanner slot and tenant suites with ClamAV |
+| Feature & Production Build Compatibility | Yes | Production and optional feature builds |
+| Cargo Audit, Deny & SBOM | Yes | Advisories, licenses, sources |
+| Secret Scanning (Gitleaks) | Yes | Full history |
+| Scanner Service, Cgroup & Soak Validation | No | Kill and recovery cycles, resource ceilings, the systemd unit, 60-second soaks |
+| Container validation, CodeQL, dependency review, Scorecard | No | Image build, runtime probes, scans |
+
+A maintainer should consider requiring the scanner service and container checks. The container workflow uses path filters, so it cannot be required as it stands: a skipped workflow would block unrelated pull requests. Repository settings were not changed.
 
 ## Container runbook
 
@@ -145,4 +196,4 @@ Read-only GitHub checks found a main PR rule with zero required approvals, delet
 
 The release workflow checks the ref, manifest version, licenses, Rust tests and root dependency policy. It builds a production tarball, computes SHA-256, generates two SBOM formats from the workspace, requests OIDC build and SPDX attestations for the tarball and uploads a candidate bundle. Verify the SBOM describes shipped contents and independently check the tarball and attestations. A checksum beside its own archive cannot authenticate the source. No workflow was dispatched. No remote settings or published artifacts were changed.
 
-Container path filters omit several validation inputs. Benchmark artifact uploads normally skip a failed preceding step. A separate local patch requires the full default branch ref, broadens validation triggers and retains failed benchmark output while preserving job failure. It is pending CI-owner review. It changes no active workflow or permission.
+Benchmark artifact uploads normally skip a failed preceding step. A separate local patch requires the full default branch ref and retains failed benchmark output while preserving job failure. It is pending CI-owner review. It changes no active workflow or permission.

@@ -45,17 +45,30 @@ Quotas belong to the tenant name and survive reloads, so a rotated token or rule
 
 ## Limits of the guarantee
 
-* It starts after authentication. Every new socket uses the `unauthenticated` budget until its first request head is authenticated and admitted, including attempts by a tenant already at its connection cap. Sockets that never authenticate can fill it and shut out new connections for every tenant until `auth_ms` expires. Established sessions continue. A burst of new connections from one busy tenant has the same effect for a moment: in tests with 13 constantly reconnecting clients, budgets of 3 and, once, 8 cost the quiet tenant a connection, which closed without a response. Set `unauthenticated` above the highest number of clients that connect at once, watch its `refused` count and bound anonymous clients at trusted ingress.
+* It starts after authentication. Every new socket uses the `unauthenticated` budget until its first request head is authenticated and admitted, including attempts by a tenant already at its connection cap. Sockets that never authenticate can fill it and shut out new connections for every tenant until `auth_ms` expires. Established sessions continue. A burst of new connections from one busy tenant has the same effect for a moment: in tests with 13 constantly reconnecting clients, budgets of 3 and, once, 8 cost the quiet tenant a connection, which closed without a response. Set `unauthenticated` above the highest number of clients that connect at once, watch its `refused` count and bound anonymous clients at trusted ingress. At that point nearly every new client is shut out, as [measured in the proposed ADR 015](adr/015-pre-authentication-backpressure.md). Limits per source address would not help, because the listener only accepts loopback clients.
 * It covers admission and dispatch, not equal speed. CPU, memory bandwidth, network and the Tokio runtime remain shared. Give slot services their own CPU limits.
 * Under `preview`, a shared clamd can still be occupied by one tenant after the proxy has released the permit.
 * The bounded log queue is shared. A noisy tenant can displace another tenant's log events, which the global `lost` counter records. Enforcement does not depend on it.
-* Freed bodies stay in allocator arenas, so resident memory rises well above the byte budget. Two 10-minute soaks peaked at 60 MiB with 8 MiB budgeted. One was flat over its second half, the other rose by 4 MiB. `MALLOC_ARENA_MAX` lowers the plateau. Longer runs are needed to rule out slow growth.
+* Freed bodies stay in allocator arenas, so resident memory rises well above the byte budget. Three 10-minute YARA soaks peaked at 60 to 65 MiB with 8 MiB budgeted. Their second halves rose by 0 to 4 MiB. Two ClamAV soaks peaked at 26 and 32 MiB and rose by 2 and 6 MiB. `MALLOC_ARENA_MAX` lowers the plateau. Longer runs are needed to rule out slow growth.
 * A tenant can always exhaust its own reservation.
 
 ## Observability
 
-The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `limit` and `refused` per resource, queue occupancy and expiry per engine, and admitted and completed requests. The `global` entry has the same shape and totals all tenants. With reservations its own `refused` counts stay zero, because refusals happen at the tenant limit. Any other value means a broken guarantee. The exception is `global.unauthenticated`, whose `refused` counts sockets closed before authentication. Labels come only from configuration. `bench/metrics.py` does not export these rows.
+The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `limit` and `refused` per resource, queue occupancy and expiry per engine, and admitted and completed requests. The `global` entry has the same shape and totals all tenants. With reservations its own `refused` counts stay zero, because refusals happen at the tenant limit. Any other value means a broken guarantee. The exception is `global.unauthenticated`, whose `refused` counts sockets closed before authentication. Tenant names appear in this private sample only.
+
+`denied` counts admissions refused by the tenant or the global limit. On the global row it totals all tenants and survives the removal of one. `wait` is a histogram of time in the engine queue, including waits that expired or were cancelled. `rejected` counts sessions, not requests. It includes every session with an accepted route that ended in a denial or error, such as blocked content or a kept-alive session that reached its idle deadline. Use `denied` to judge capacity. `admitted` includes each CONNECT, while `completed` leaves out the CONNECT of an inspected tunnel, so their difference is not a count of running requests.
+
+[The exporter](../bench/metrics.py) publishes totals without tenant names. Its labels are fixed resource and engine names.
+
+| Series | Use |
+|---|---|
+| `pylartes_requests_{admitted,completed}_total`, `pylartes_sessions_rejected_total` | Overall load. Rejections include scanner and later policy denials |
+| `pylartes_admission_{used,limit,denied_total}` by `resource` | Occupancy, buffer reservations and exhaustion |
+| `pylartes_admission_tenants_at_limit` by `resource` | How many tenants are full. The private sample names them |
+| `pylartes_queue_{denied,expired}_total`, `pylartes_queue_wait_seconds` by `engine` | Scanner queue pressure |
+| `pylartes_unauthenticated_refused_total`, `pylartes_unauthenticated_limit` | Sockets closed before authentication. Alert on any increase |
+| `pylartes_auth_timeout_total` | Sockets that missed `auth_ms` |
 
 ## Tests
 
-After a loopback-lab release build run `python3 tests/tenants.py --clamd`. `python3 tests/tenants.py --soak 600` runs the 10-minute asymmetric soak and prints its evidence as JSON. The dispatch-order test is `continuously_ready_tenants_dispatch_once_per_round` in [capacity.rs](../src/capacity.rs).
+After a loopback-lab release build run `python3 tests/tenants.py --clamd`. `python3 tests/tenants.py --soak 600` runs the 10-minute asymmetric soak and prints its evidence as JSON. Add `--clamd` to scan with ClamAV. The dispatch-order test is `continuously_ready_tenants_dispatch_once_per_round` in [capacity.rs](../src/capacity.rs).

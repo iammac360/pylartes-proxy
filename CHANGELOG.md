@@ -20,6 +20,8 @@ once `0.1.0` is formally released.
 - **`isolation` setting:** defaults to `required`, which rejects shared clamd sockets. `preview` keeps them without a termination guarantee.
 
 ### Added
+- Scanner and tenant telemetry: counters for killed, crashed, overdue and unavailable slots, recovery time, queue wait and refusals. `bench/metrics.py` exports totals without tenant names ([slots](docs/scanner-slots.md#telemetry), [tenants](docs/tenant-capacity.md#observability)).
+- The required CI test job now runs the scanner slot and tenant suites with ClamAV. A separate job covers kill cycles, cgroup limits, the systemd unit and short soaks. Container validation covers a slot and controlled DNS on a closed network.
 - Dual open-source licensing under `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`, and `Cargo.toml` SPDX metadata), verified compatible with all 243 root and 16 fuzz Rust dependencies.
 - Phase 1 vertical slice: loopback authenticated HTTP/1.1 forward proxy, opaque and opt-in inspected CONNECT tunnels (`rustls` + `aws-lc-rs`), deny-by-default exact destination allowlisting with public DNS/IP validation, Class A–E inspection pipeline, YARA-X literal rule engine with scoped FIFO cache, external `clamd` Unix-socket scanning, atomic `SIGHUP` snapshot reload, structured redacted telemetry, parser fuzz harness, and isolated Blood comparison kernels.
 - Phase 2 security hardening & performance validation: session retirement on config reload, unsolicited-byte rejection on reused origins, independent inspection CA chain verification (`inspection_ca`), hardened `clamd` single-reply and version fencing, tightened RFC 9112 framing parser with differential `h11` security suite, overlapping `clamd` health probes, and isolated container validation script.

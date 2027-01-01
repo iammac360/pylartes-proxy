@@ -137,3 +137,51 @@ Each candidate passed Rust, independent parser/TLS and simulated and real scanne
 | Prefilter | 93.58 / 184.73 | 178.47 / 261.86 |
 
 Median driver peak RSS was 2,816 KiB with Rust and 2,560 KiB with Blood. This covers a loaded library and driver, with no isolated allocation count. A successful local compilation does not establish compiler stability across targets. The extra compiler, C ABI and Linux-specific tooling still carry maintenance costs. Keep Rust as the production reference and Blood isolated.
+
+## Scanner slot overhead · 2027-01-01
+
+Shared WSL2 host, one client, closed loop, synthetic content and signatures. Ten large and 100 small pairs per cell, so read these as direction only. They are no production result and no baseline. [Per-cell data](../bench/results/m0/slot-overhead.json) come from `python3 benches/slots.py` and [the model of one hop](../benches/hop.py). Queue, service and switch figures are from the `base` build of the telemetry trial.
+
+**Hypothesis.** A slot adds two process hops. Small objects pay for wake-ups, large ones for copying the body twice more. Startup, queueing and locks do not matter for warm requests.
+
+| Suspect | Measurement | Conclusion |
+|---|---|---|
+| Serialization and wake-ups | YARA service time for 1 KiB rises from 45 to 249 µs. Slots add about 130 to 150 µs to the median request | Likely the main cost for small objects. Nothing here separates wake-ups from framing |
+| Payload copies | YARA service time for 1 MiB rises from 123 to 798 µs. One modelled socket hop of 1 MiB costs about 185 µs beyond reading the bytes | Likely the main cost for large objects. Two hops explain about half, the rest is unattributed |
+| Process startup | Slot ready in 11 ms with one YARA rule, 31 ms with a two-signature ClamAV database | Paid at start and after a kill, never per request. A production database will take far longer and was not measured |
+| Scanner setup and database loading | Rules and database load once per child. Each scan builds a cheap scanner from compiled rules, as in-process scans do | Not a per-request cost |
+| Worker reuse | The child stays warm until a failure | Already in place |
+| Queueing | Mean queue time under 1 µs at one client, lower than the 37 µs handoff of in-process YARA | Not a cause here. Two concurrent scans of one tenant do queue |
+| Lock contention | One uncontended lock per scan for the recovery timer. One slot runs one object at a time | Not measurable |
+| Scheduling | 5.0 switches per 1 KiB request in the proxy, the same as in-process | The extra switches happen in the supervisor and child, which these counters exclude |
+
+### Experiments
+
+Four builds of the same source, two alternating captures of three repeats each. Cells show the median added p50 in µs and the range of the six runs.
+
+| Slot case | Unchanged | Reused body buffers | Combined frame writes | Both |
+|---|---:|---:|---:|---:|
+| YARA, 1 KiB | 346 [331–350] | 340 [326–379] | 339 [332–376] | 350 [341–385] |
+| YARA, 1 MiB | 1,017 [976–1,101] | 891 [847–1,333] | 988 [965–1,095] | 987 [755–1,055] |
+| ClamAV, 1 KiB | 810 [764–830] | 791 [778–1,075] | 789 [776–822] | 818 [781–858] |
+| ClamAV, 1 MiB | 5,916 [5,779–6,221] | 5,932 [5,796–7,072] | 5,972 [5,849–6,219] | 5,909 [5,719–6,103] |
+
+The ranges overlap in every row, and the one apparent gain disappears when both changes are combined. Sealed shared memory was slower than a socket in a Python model of one hop: 111 against 30 µs for 1 KiB and 1,396 against 387 µs for 1 MiB. **No optimization was adopted.**
+
+Two ideas remain for dedicated hardware:
+
+* **Reused body buffers.** Possible gain for large YARA objects. The supervisor and child would keep one tenant's old payload in memory between scans, and resident memory would stay at the largest object seen.
+* **One hop instead of two.** The supervisor could pass the accepted connection to the child. This removes a copy but lets the proxy talk to the process that parses hostile content, so a compromised child could answer without supervision. It weakens [ADR 013](adr/013-bounded-scanner-workers.md) and is not recommended.
+
+### Cost of the new telemetry
+
+Three alternating captures compared `44f75a7` with the same code plus scanner and tenant telemetry.
+
+| Added p50, µs | Before | After |
+|---|---:|---:|
+| YARA slot, 1 KiB | 337 [321–358] | 326 [322–344] |
+| YARA slot, 1 MiB | 1,008 [954–1,069] | 1,035 [995–1,090] |
+| ClamAV slot, 1 KiB | 793 [789–831] | 784 [770–803] |
+| ClamAV slot, 1 MiB | 5,888 [5,757–6,265] | 5,929 [5,862–6,081] |
+
+All ranges overlap. This cannot exclude a cost of a few microseconds.

@@ -63,6 +63,7 @@ Toolchain: Rust `1.100.1` (`rust-toolchain.toml`, MSRV `1.95`), Python 3.11+ (`t
 - `python3 -m unittest discover -s bench`
 
 **Risk-triggered (run `loopback-lab` checks before `--no-default-features` — both overwrite `target/release/pylartes` — or pass `--target-dir`):**
+- Scanner slots/tenant capacity/telemetry: `python3 tests/workers.py --clamd`, `python3 tests/tenants.py --clamd`
 - Parser/TLS/reload/policy: `.venv-test/bin/python tests/security.py` (hash-verified `tests/requirements.txt`)
 - Real AV (if `clamd` present): `python3 bench/check.py --clamd`
 - Perf: controlled runs per [docs/performance.md](docs/performance.md) (`python3 bench/run.py`)
