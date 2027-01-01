@@ -351,6 +351,7 @@ impl Engine {
         stream.write_u32(data.len() as u32).await?;
         stream.write_all(data).await?;
         // One byte more than a reply, so a longer one is not taken for its prefix.
+        // Bytes that arrive later spoil the next reply, which then fails.
         let (mut reply, mut n) = ([0; 11], 0);
         while n < 10 {
             match stream.read(&mut reply[n..]).await? {
@@ -634,6 +635,11 @@ mod tests {
             engine.channel = Some(parent);
             child.write_all(&reply).await.unwrap();
             assert_eq!(engine.run(&c, 7, b"x").await.is_ok(), accepted);
+            if accepted {
+                let next = [&[0][..], &8u64.to_be_bytes(), &clean[8..]].concat();
+                child.write_all(&next).await.unwrap();
+                assert!(engine.run(&c, 8, b"x").await.is_err());
+            }
         }
     }
 

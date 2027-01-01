@@ -22,7 +22,7 @@ once `0.1.0` is formally released.
 ### Fixed
 - Stopping a slot supervisor during a scan now reaps the child before the proxy may reuse its slot.
 - A scanner queue wait that ends late can no longer start a scan after its deadline.
-- A YARA child reply longer than one frame is refused instead of read up to its valid prefix.
+- A YARA child reply that already holds more than one frame is refused instead of read up to its valid prefix.
 - A scan dropped by a policy reload is no longer logged as `block engine=`.
 
 ### Added

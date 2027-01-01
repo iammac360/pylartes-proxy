@@ -207,14 +207,14 @@ pub struct Door {
     pub active: Gate,
     pub waiting: Gate,
     patience: Duration,
-    /// Sockets that met a full budget and were queued.
+    /// Sockets that took a place in the queue.
     queued: AtomicU64,
     expired: AtomicU64,
     abandoned: AtomicU64,
     /// Time spent queued, however the wait ended.
     wait: Histogram,
 }
-/// A permit, or a place in the queue until the given deadline.
+/// A permit, or a place in the queue with its time of arrival.
 pub enum Ticket {
     Admitted(OwnedSemaphorePermit),
     Queued(OwnedSemaphorePermit, Instant),
@@ -239,20 +239,21 @@ impl Door {
         }
         let place = self.waiting.enter(1)?;
         self.queued.fetch_add(1, Relaxed);
-        Ok(Ticket::Queued(place, Instant::now() + self.patience))
+        Ok(Ticket::Queued(place, Instant::now()))
     }
-    /// Waits in order until a permit is free, the client is `gone`, the deadline
+    /// Waits in line until a permit is free, the client is `gone`, the deadline
     /// passes or the door closes. Dropping the future leaves the queue.
     pub async fn admit(
         &self,
         ticket: Ticket,
         gone: impl Future<Output = ()>,
     ) -> Result<OwnedSemaphorePermit> {
-        let (_place, end) = match ticket {
+        let (_place, arrived) = match ticket {
             Ticket::Admitted(permit) => return Ok(permit),
-            Ticket::Queued(place, end) => (place, end),
+            Ticket::Queued(place, arrived) => (place, arrived),
         };
-        let _waited = self.wait.timer();
+        let end = arrived + self.patience;
+        let _waited = self.wait.since(arrived);
         let permit = tokio::select! {
             biased;
             () = gone => {

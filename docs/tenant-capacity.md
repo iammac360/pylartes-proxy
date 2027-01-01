@@ -51,7 +51,7 @@ auth_waiters = 32
 auth_queue_ms = 4000
 ```
 
-Up to `auth_waiters` sockets wait in order for an `unauthenticated` permit. Each leaves after `auth_queue_ms`, when its client closes or half-closes, or at shutdown. It then closes without a response. A socket that finds the queue full closes at once. Waiting sockets are not read and charge no tenant. A reload does not wait for them, and they authenticate against the newest policy.
+Up to `auth_waiters` sockets wait in line for an `unauthenticated` permit. Each leaves after `auth_queue_ms` or `session_secs`, whichever is shorter, when its client closes or half-closes, or at shutdown. It then closes without a response. A close behind a large unread upload is not visible, so such a request may still run if a permit comes free before the deadline. A socket that finds the queue full closes at once. Waiting sockets are not read and charge no tenant. A reload does not wait for them, and they authenticate against the newest policy.
 
 The longest regular wait is about `auth_ms` times `auth_waiters / unauthenticated`, rounded up. Set `auth_queue_ms` above it and below the clients' own timeout. More silent sockets than `unauthenticated + auth_waiters` still shut out new clients.
 
@@ -70,7 +70,7 @@ Quotas belong to the tenant name and survive reloads, so a rotated token or rule
 
 ## Observability
 
-The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `limit` and `refused` per resource, queue occupancy and expiry per engine, and admitted and completed requests. The `global` entry has the same shape and totals all tenants. With reservations its own `refused` counts stay zero, because refusals happen at the tenant limit. Any other value means a broken guarantee. The exception is `global.unauthenticated`, whose `refused` counts sockets closed on arrival. There `queued` counts sockets that met a full budget and had to wait, `expired` those that reached `auth_queue_ms`, `abandoned` those whose client left first, and `wait` is a histogram of all waits. Tenant names appear in this private sample only.
+The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `limit` and `refused` per resource, queue occupancy and expiry per engine, and admitted and completed requests. The `global` entry has the same shape and totals all tenants. With reservations its own `refused` counts stay zero, because refusals happen at the tenant limit. Any other value means a broken guarantee. The exception is `global.unauthenticated`, whose `refused` counts sockets closed on arrival. There `queued` counts sockets that had to wait, `expired` those that reached `auth_queue_ms`, `abandoned` those whose client left first, and `wait` is a histogram of all waits. Tenant names appear in this private sample only.
 
 `denied` counts admissions refused by the tenant or the global limit. On the global row it totals all tenants and survives the removal of one. `wait` is a histogram of time in the engine queue, including waits that expired or were cancelled. `rejected` counts sessions, not requests. It includes every session with an accepted route that ended in a denial or error, such as blocked content or a kept-alive session that reached its idle deadline. Use `denied` to judge capacity. `admitted` includes each CONNECT, while `completed` leaves out the CONNECT of an inspected tunnel, so their difference is not a count of running requests.
 
@@ -83,7 +83,7 @@ The SIGUSR1 sample lists each configured tenant under `tenants` with `used`, `li
 | `pylartes_admission_tenants_at_limit` by `resource` | How many tenants are full. The private sample names them |
 | `pylartes_queue_{denied,expired}_total`, `pylartes_queue_wait_seconds` by `engine` | Scanner queue pressure |
 | `pylartes_unauthenticated`, `pylartes_unauthenticated_waiting`, `pylartes_unauthenticated_{limit,waiting_limit}` | Budget and queue occupancy before authentication |
-| `pylartes_unauthenticated_queued_total`, `pylartes_unauthenticated_wait_seconds` | Saturation. Arrivals that met a full budget, and how long they waited |
+| `pylartes_unauthenticated_queued_total`, `pylartes_unauthenticated_wait_seconds` | Saturation. Sockets that had to wait, and how long |
 | `pylartes_unauthenticated_{refused,expired}_total` | New clients turned away. Alert on any increase |
 | `pylartes_unauthenticated_abandoned_total` | Clients that gave up while waiting |
 | `pylartes_auth_timeout_total` | Sockets that missed `auth_ms` |

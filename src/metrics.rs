@@ -158,7 +158,10 @@ impl Histogram {
     }
 
     pub fn timer(&self) -> Timer<'_> {
-        Timer(self, std::time::Instant::now())
+        self.since(std::time::Instant::now())
+    }
+    pub fn since(&self, start: std::time::Instant) -> Timer<'_> {
+        Timer(self, start)
     }
 }
 

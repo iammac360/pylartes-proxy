@@ -19,11 +19,12 @@ The queue is therefore inside the proxy, after `accept`.
 1. `limits.auth_waiters` is the queue length. Zero, the default, keeps the earlier behaviour. `limits.auth_queue_ms` is the longest wait, 1 to 10,000 ms, 4,000 by default.
 2. Waiting sockets count against the existing ceiling. `unauthenticated + auth_waiters` plus all reserved `connections` may not exceed `limits.connections`. Startup rejects anything else, and the file descriptor check covers them.
 3. The queue needs `reserve`. Without reservations the same budget already spans the whole connection ceiling, so waiting sockets would exceed it.
-4. Permits go to waiting sockets in order. A new socket cannot overtake them. With a full queue it closes at once.
-5. A wait ends at the first of: a free permit, a departed client, the deadline, `session_secs`, or shutdown. The deadline is absolute and checked again after a permit arrives.
+4. Permits go to waiting sockets in the order in which their tasks start to wait. That follows arrival except for scheduling delays, which may let a later socket pass. With a full queue a new socket closes at once.
+5. A wait ends at the first of: a free permit, a departed client, the deadline, or shutdown. The deadline is the shorter of `auth_queue_ms` and `session_secs`, counts from arrival and is checked again after a permit arrives.
 6. Nothing is read, parsed, logged or answered while waiting. A waiting socket has no tenant and charges none. It then gets the full `auth_ms` and passes the unchanged authentication, routing and inspection path.
 7. The policy is loaded after the wait. A reload neither waits for queued sockets nor lets them use a retired token.
-8. A client that closes or half-closes while queued is dropped, even if its request arrived in full. It may already have retried elsewhere, and serving it later could repeat the request.
+8. A client that closes or half-closes while queued is dropped, even if its request arrived in full. It may already have retried elsewhere, and serving it later could repeat the request. This is best effort. While unread data fills the receive window, as with a large upload, the close stays invisible. Such a request can still run if a permit comes free before the deadline. Operations that must not run twice need their own protection, as with any proxy.
+9. Without a queue, refusals work as before. One detail changed for every configuration: the policy is loaded when the session starts, not when its socket is accepted. A reload between the two now applies to that socket instead of closing it.
 
 ## Evidence
 
@@ -37,7 +38,7 @@ Budget 32, `auth_ms = 1000`, 50 new connections per row, one established session
 | 96 | 1 of 50 | 0 of 50 | none served |
 | 128 | 1 of 50 | 0 of 50 | none served |
 
-The established session was served every time. After the silent clients stopped, a new client was served within 0.9 s without a queue and 2.9 s with one. The draft's [earlier figures](../../bench/results/m0/preauth.json) came from the discarded kernel queue.
+The established session was served every time. After the silent clients stopped, a new client was served within 0.9 s without a queue and 3.0 s with one. The queued cases ran with `connections = 128`, the others with 64, because the waiting sockets need room under the ceiling. The draft's [earlier figures](../../bench/results/m0/preauth.json) came from the discarded kernel queue.
 
 ## Consequences
 
@@ -45,7 +46,7 @@ The established session was served every time. After the silent clients stopped,
 * Waiting clients get no answer, so their own timeouts matter. The worst regular wait is about `auth_ms` times `auth_waiters / unauthenticated`, rounded up. Set `auth_queue_ms` above that and below the clients' timeout.
 * Recovery after a flood takes longer, because the sockets already queued go first.
 * Each waiting socket costs a descriptor and a small task, no body or header buffer.
-* `refused` now means a full queue. `queued` counts every arrival at a full budget, so saturation shows before anything is refused.
+* `refused` now means a full queue. `queued` counts every socket that took a place, so saturation shows before anything is refused.
 
 ## Alternatives
 
@@ -56,4 +57,4 @@ The established session was served every time. After the silent clients stopped,
 
 ## Acceptance
 
-[Tenant tests](../../tests/tenants.py) cover delay instead of refusal, a full queue, the deadline, departed clients, reload with waiting clients, shutdown and rejected configurations. An established tenant is served throughout. Each test fails when its protection is removed. Unit tests cover order, cleanup and a permit that arrives after the deadline. Two soaks ran with a budget of 4 and 12 waiters, see the [exit assessment](../m0-exit.md#pre-authentication-queue-and-external-review--2027-01-01). Dedicated hosts and the choice of production values remain open.
+[Tenant tests](../../tests/tenants.py) cover delay instead of refusal, a full queue, the deadline, departed clients, reload with waiting clients, shutdown and rejected configurations. An established tenant is served throughout. Five protections were removed one at a time, and the matching test failed each time: departure, deadline, shutdown, policy load and the ceiling. Unit tests cover order, cleanup and a permit that arrives after the deadline. Two soaks ran with a budget of 4 and 12 waiters, see the [exit assessment](../m0-exit.md#pre-authentication-queue-and-external-review--2027-01-01). Dedicated hosts and the choice of production values remain open.

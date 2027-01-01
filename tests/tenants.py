@@ -455,6 +455,48 @@ class Tenants(unittest.TestCase):
             self.assertEqual(len(lab.origin.received), before)
             self.assertEqual(tenant(lab, A)["admitted"], 0)
 
+    def test_wait_cannot_outlast_the_session(self):
+        # A late wake-up finds both a free permit and an expired session.
+        limits = f"{queued(auth_ms=1100, queue_ms=9000)}\nsession_secs=1"
+        with pair(limits) as (lab, _), contextlib.ExitStack() as stack:
+            silent(lab, stack, 2)
+            clients = []
+            for _ in range(4):
+                client = stack.enter_context(
+                    socket.create_connection(("127.0.0.1", lab.proxy_port))
+                )
+                client.settimeout(3)
+                client.sendall(head(lab, A, 0))
+                clients.append(client)
+            wait_until(lambda: door(lab)["waiting"] == 4)
+            lab.proc.send_signal(signal.SIGSTOP)
+            time.sleep(1.2)
+            lab.proc.send_signal(signal.SIGCONT)
+            for client in clients:
+                with contextlib.suppress(ConnectionError):
+                    self.assertEqual(client.recv(1), b"")
+            self.assertEqual(tenant(lab, A)["admitted"], 0)
+            self.assertEqual(door(lab)["expired"], 4)
+            stack.close()
+            wait_until(lambda: idle(lab))
+
+    def test_hidden_departure_still_ends_at_the_deadline(self):
+        limits = queued(auth_ms=5000, queue_ms=500)
+        with pair(limits) as (lab, _), contextlib.ExitStack() as stack:
+            silent(lab, stack, 2)
+            client = socket.create_connection(("127.0.0.1", lab.proxy_port))
+            # More than the receive window, so the close never becomes visible.
+            client.setblocking(False)
+            with contextlib.suppress(BlockingIOError):
+                client.sendall(head(lab, A, BODY) + bytes(BODY))
+            client.setblocking(True)
+            client.close()
+            wait_until(lambda: door(lab)["waiting"] == 0, seconds=2)
+            self.assertEqual(door(lab)["expired"], 1)
+            stack.close()
+            wait_until(lambda: idle(lab))
+            self.assertEqual(tenant(lab, A)["admitted"], 0)
+
     def test_reload_with_a_full_budget_applies_the_new_policy_to_waiters(self):
         with (
             pair(queued(auth_ms=10000, queue_ms=10000)) as (lab, _),
@@ -757,7 +799,12 @@ def soak(seconds, av, waiters):
                 start = time.monotonic()
                 status = once(lab, quiet, path)
                 latencies.append(time.monotonic() - start)
-                assert status == want, (status, path, turn)
+                # Enough to tell a stalled host from a stalled slot.
+                assert status == want, (
+                    (status, path, turn, latencies[-3:], time.ctime()),
+                    observed(lab, engine),
+                    sample(lab)["counts"][f"{engine}_service"],
+                )
             turn += 1
             stop.wait(0.01)
 
@@ -842,7 +889,7 @@ def soak(seconds, av, waiters):
         log = lab.log.read_text()
     # A reload may meet a generation that still drains. Most must succeed.
     versions = set(re.findall(r"reload activated version=(\w+)", log))
-    assert len(versions) >= rotations * 3 // 4, (len(versions), rotations)
+    assert 4 * len(versions) >= 3 * rotations, (len(versions), rotations)
     refused = {
         k: v["refused"]
         for k, v in final[quiet].items()

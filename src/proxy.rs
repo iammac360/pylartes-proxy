@@ -68,7 +68,8 @@ impl Server {
                     l.connections
                 },
                 l.auth_waiters,
-                Duration::from_millis(l.auth_queue_ms),
+                // A wait may not outlast the session it belongs to.
+                Duration::from_millis(l.auth_queue_ms).min(Duration::from_secs(l.session_secs)),
             ),
             reserved: cfg.reserved,
             global: Quota::new(Reserve::global(l)),
@@ -127,7 +128,8 @@ impl Server {
     }
     /// Waits for the unauthenticated budget. Nothing is read or answered here and
     /// no policy is pinned. A client that stops sending has given up: serving it
-    /// later could repeat a request that it already retried elsewhere.
+    /// later could repeat a request that it already retried elsewhere. Best effort,
+    /// because the close of a client stays hidden behind a full receive window.
     pub async fn admit(&self, ticket: Ticket, stream: &TcpStream) -> Option<OwnedSemaphorePermit> {
         // Never subscribed to priority data, so this resolves when the peer closes.
         let gone = async {
