@@ -350,12 +350,17 @@ impl Engine {
         stream.write_u64(id).await?;
         stream.write_u32(data.len() as u32).await?;
         stream.write_all(data).await?;
-        if stream.read_u64().await? != id {
-            return Err(Failure(503));
+        // One byte more than a reply, so a longer one is not taken for its prefix.
+        let (mut reply, mut n) = ([0; 11], 0);
+        while n < 10 {
+            match stream.read(&mut reply[n..]).await? {
+                0 => return Err(Failure(503)),
+                more => n += more,
+            }
         }
-        match stream.read_u16().await? {
-            200 => Ok(()),
-            403 => Err(Failure(403)),
+        match status(&reply[..n], id) {
+            Some(200) => Ok(()),
+            Some(403) => Err(Failure(403)),
             _ => Err(Failure(503)),
         }
     }
@@ -501,6 +506,9 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
             .is_none_or(|av| av.socket != c.socket && av.socket.starts_with('/'))
     );
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    // Outlives the engine on every exit, including a stop during a scan. Closing it
+    // tells the proxy that the slot is empty.
+    let mut peer = None;
     let service = async {
         loop {
             // A production signature database takes far longer to load than rules.
@@ -517,22 +525,23 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
                 started.elapsed().as_millis()
             );
             loop {
-                let (mut stream, _) = listener.accept().await?;
+                let (stream, _) = listener.accept().await?;
+                let stream = peer.insert(stream);
                 if stream.peer_cred()?.uid() != c.proxy_uid {
+                    peer = None;
                     continue;
                 }
                 let mut progress = Progress {
                     id: 0,
                     phase: Phase::Idle,
                 };
-                if job(&c, key, &mut engine, &mut stream, &mut progress)
-                    .await
-                    .is_err()
-                {
+                let result = job(&c, key, &mut engine, stream, &mut progress).await;
+                if result.is_err() {
                     // An abandoned or mismatched frame never reached the engine.
                     // Keep a live idle child instead of paying for a cold start.
                     if progress.phase == Phase::Idle && engine.child.0.try_wait()?.is_none() {
                         eprintln!("slot refused frame");
+                        peer = None;
                         continue;
                     }
                     fs::remove_file(&c.socket)?;
@@ -551,13 +560,14 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
                         stream.write_u16(code).await
                     })
                     .await;
-                    drop(stream);
+                    peer = None;
                     if !cfg!(feature = "loopback-lab") {
                         anyhow::bail!("restart slot unit")
                     }
                     sleep(Duration::from_millis(50)).await;
                     break;
                 }
+                peer = None;
             }
         }
     };
@@ -573,6 +583,22 @@ pub async fn supervise(path: &str) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Config {
+        fn fixture() -> Self {
+            Self {
+                socket: "/test".to_string(),
+                proxy_uid: 1,
+                tenant: "tenant".into(),
+                generation: "v1".into(),
+                scan_ms: 1000,
+                body_bytes: 128,
+                rule: vec![],
+                clam: None,
+                clamd_config: None,
+            }
+        }
+    }
 
     #[test]
     fn separate_tenants_engines_and_generations() {
@@ -591,21 +617,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_an_exact_child_reply_is_clean() {
+        let mut engine = Engine {
+            child: Owned(Command::new("sleep").arg("5").spawn().unwrap()),
+            channel: None,
+        };
+        let c = Config::fixture();
+        let clean = [&7u64.to_be_bytes()[..], &200u16.to_be_bytes()].concat();
+        for (reply, accepted) in [
+            (clean.clone(), true),
+            ([&clean[..], &[0]].concat(), false),
+            ([&clean[..], &clean].concat(), false),
+            ([&8u64.to_be_bytes()[..], &clean[8..]].concat(), false),
+        ] {
+            let (parent, mut child) = UnixStream::pair().unwrap();
+            engine.channel = Some(parent);
+            child.write_all(&reply).await.unwrap();
+            assert_eq!(engine.run(&c, 7, b"x").await.is_ok(), accepted);
+        }
+    }
+
+    #[tokio::test]
     async fn expired_frame_cannot_be_dispatched() {
         assert!(now() > 0);
         let (mut a, mut b) = UnixStream::pair().unwrap();
         let key = [1; 32];
-        let c = Config {
-            socket: "/test".to_string(),
-            proxy_uid: 1,
-            tenant: "tenant".into(),
-            generation: "v1".into(),
-            scan_ms: 1000,
-            body_bytes: 128,
-            rule: vec![],
-            clam: None,
-            clamd_config: None,
-        };
+        let c = Config::fixture();
         let child = Owned(Command::new("sleep").arg("5").spawn().unwrap());
         let mut engine = Engine {
             child,

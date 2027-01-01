@@ -129,7 +129,17 @@ async fn run() -> anyhow::Result<()> {
         active.load().isolation,
         active.load().version
     );
+    let ended = |result: Result<(), tokio::task::JoinError>| {
+        if result.is_err() {
+            server.metrics.event("session aborted".into());
+        }
+    };
     loop {
+        // Under constant arrivals the branch below may lag behind. Finished
+        // sessions have already returned their permits.
+        while let Some(result) = tasks.try_join_next() {
+            ended(result);
+        }
         tokio::select! {
             _=term.recv()=>break,
             _=sample.recv()=>{
@@ -148,9 +158,7 @@ async fn run() -> anyhow::Result<()> {
             _=interrupt.recv()=>break,
             result=&mut reload=>{result??; break;},
             _=report.tick()=>server.metrics.event(format!("metrics active={} {:?}",tasks.len(),server.metrics.counts)),
-            Some(result)=tasks.join_next(), if !tasks.is_empty()=> {
-                if result.is_err() {server.metrics.event("session aborted".into());}
-            }
+            Some(result)=tasks.join_next(), if !tasks.is_empty()=>ended(result),
             accept=listener.accept()=>{
                 let (stream,_)=match accept {
                     Ok(pair)=>pair,

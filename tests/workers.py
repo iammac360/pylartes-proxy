@@ -237,6 +237,8 @@ class Workers(unittest.TestCase):
                     wait_until(lambda: sample(lab)["gauges"]["yara_occupied"])
                     proxy.send_signal(signal.SIGHUP)
                     self.assertIn(b" 403 ", client.sock.recv(256))
+                # A retirement is no detection.
+                self.assertNotIn("block engine", lab.log.read_text())
                 slot.ready(pid)
                 wait_until(lambda: observed(lab)[1] == 0, seconds=2)
                 self.assertEqual(
@@ -470,6 +472,28 @@ class Workers(unittest.TestCase):
                         code = 503 if cause == "crash" else 504
                         self.assertEqual(frame, struct.pack(">QH", 1, code), cause)
                     slot.ready(pid)
+
+    def test_stopped_supervisor_reaps_before_closing(self):
+        with Lab() as lab:
+            slot = Slot(lab, "yara", deadline=5000)
+            rule = {"id": "fixture", "pattern": YARA.decode(), "severity": 7}
+            material = json.dumps(["yara", "one", [rule], None], separators=(",", ":"))
+            key = hashlib.sha256(material.encode()).digest()
+            for _ in range(20):
+                with slot.running(), socket.socket(socket.AF_UNIX) as peer:
+                    pid = slot.ready()
+                    os.kill(pid, signal.SIGSTOP)
+                    peer.settimeout(3)
+                    peer.connect(str(slot.socket))
+                    end = time.clock_gettime_ns(time.CLOCK_MONOTONIC) + 10**10
+                    peer.sendall(key + struct.pack(">QQI", 1, end, len(PDF)))
+                    self.assertEqual(peer.recv(32), key)
+                    peer.sendall(PDF)
+                    time.sleep(0.02)
+                    slot.proc.send_signal(signal.SIGTERM)
+                    # The proxy frees the slot's permit on this close.
+                    self.assertEqual(peer.recv(1), b"")
+                    self.assertFalse(Path(f"/proc/{pid}").exists())
 
     def test_cold_start_refuses_without_holding_capacity(self):
         with Lab() as lab:

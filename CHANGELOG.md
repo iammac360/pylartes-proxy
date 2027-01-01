@@ -19,6 +19,12 @@ once `0.1.0` is formally released.
 - **Tenant reservations:** `tenant.reserve` gives each tenant non-borrowing connections, requests, DNS, handshakes, buffered bytes, scanner slots and waiters. Required isolation rejects several tenants without it ([ADR 014](docs/adr/014-tenant-capacity.md), [contract](docs/tenant-capacity.md)). The first request head now has a 2 s deadline (`limits.auth_ms`), and `limits.dns` may not exceed 256.
 - **`isolation` setting:** defaults to `required`, which rejects shared clamd sockets. `preview` keeps them without a termination guarantee.
 
+### Fixed
+- Stopping a slot supervisor during a scan now reaps the child before the proxy may reuse its slot.
+- A scanner queue wait that ends late can no longer start a scan after its deadline.
+- A YARA child reply longer than one frame is refused instead of read up to its valid prefix.
+- A scan dropped by a policy reload is no longer logged as `block engine=`.
+
 ### Added
 - Scanner and tenant telemetry: counters for killed, crashed, overdue and unavailable slots, recovery time, queue wait and refusals. `bench/metrics.py` exports totals without tenant names ([slots](docs/scanner-slots.md#telemetry), [tenants](docs/tenant-capacity.md#observability)).
 - The required CI test job now runs the scanner slot and tenant suites with ClamAV. A separate job covers kill cycles, cgroup limits, the systemd unit and short soaks. Container validation covers a slot and controlled DNS on a closed network.

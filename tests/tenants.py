@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import random
+import re
 import resource
 import signal
 import socket
@@ -618,6 +619,8 @@ def soak(seconds, av):
                     # No steady request is in flight, so retirement cannot close it.
                     with gate:
                         count = lab.log.read_text().count("reload ")
+                        # Another version each time, so traffic changes generation.
+                        lab.write(f"{lab.active}\n# {rotations}\n")
                         lab.proc.send_signal(signal.SIGHUP)
                         wait_until(
                             lambda c=count: lab.log.read_text().count("reload ") > c
@@ -641,6 +644,9 @@ def soak(seconds, av):
         # The last stall may have left a stopped child that nothing has used yet.
         wait_until(lambda: once(lab, noisy_tenant) == 200, seconds=10)
         log = lab.log.read_text()
+    # A reload may meet a generation that still drains. Most must succeed.
+    versions = set(re.findall(r"reload activated version=(\w+)", log))
+    assert len(versions) >= rotations * 3 // 4, (len(versions), rotations)
     refused = {
         k: v["refused"]
         for k, v in final[quiet].items()

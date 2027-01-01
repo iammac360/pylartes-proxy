@@ -13,7 +13,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     sync::{AcquireError, OwnedSemaphorePermit, Semaphore},
@@ -168,7 +168,8 @@ impl Pool {
         }
         let _queued = admit(&self.waiting, &global.waiting, 1)?;
         let _waited = (self.wait.timer(), global.wait.timer());
-        timeout(budget, async {
+        let end = Instant::now() + budget;
+        let both = timeout(budget, async {
             let own = self.active.permits.clone().acquire_owned().await?;
             // Reservations leave a free unit here, so a wait counts as a refusal.
             let all = match global.active.enter(1) {
@@ -180,13 +181,16 @@ impl Pool {
                 _tenant: own,
             })
         })
-        .await
-        .map_err(|_| {
-            self.expired.fetch_add(1, Relaxed);
-            global.expired.fetch_add(1, Relaxed);
-            Failure(503)
-        })?
-        .map_err(|_| Failure(503))
+        .await;
+        match both {
+            // A late wake-up can find a permit after the deadline has passed.
+            Ok(Ok(permits)) if Instant::now() < end => Ok(permits),
+            _ => {
+                self.expired.fetch_add(1, Relaxed);
+                global.expired.fetch_add(1, Relaxed);
+                Err(Failure(503))
+            }
+        }
     }
     fn json(&self) -> serde_json::Value {
         serde_json::json!({
@@ -354,6 +358,28 @@ mod tests {
         assert_eq!((own.waiting.used(), all.waiting.used()), (0, 0));
         drop(slot);
         assert!(own.enter(&all, SHORT).await.is_ok());
+    }
+
+    /// Polls once, as a runtime would, then stalls past the deadline.
+    async fn stall(wait: std::pin::Pin<&mut impl Future>) {
+        let mut wait = wait;
+        std::future::poll_fn(|cx| {
+            assert!(wait.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        std::thread::sleep(SHORT * 5);
+    }
+    #[tokio::test]
+    async fn a_permit_freed_after_the_deadline_is_not_used() {
+        let (own, all) = (Pool::new(1, 1), Pool::new(1, 1));
+        let held = own.enter(&all, SHORT).await.unwrap();
+        let mut wait = pin!(own.enter(&all, SHORT));
+        stall(wait.as_mut()).await;
+        drop(held);
+        assert_eq!(wait.await.unwrap_err(), Failure(503));
+        assert_eq!(own.expired.load(Relaxed), 1);
+        assert_eq!((own.active.used(), all.active.used()), (0, 0));
     }
 
     #[test]

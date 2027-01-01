@@ -249,6 +249,7 @@ fn allowed(ctx: &Context<'_>, body: &Body<'_>, prefix: &[u8]) -> bool {
 }
 
 impl Context<'_> {
+    /// None if this generation retired first. That is a denial but no detection.
     async fn supervised(
         &self,
         workers: &crate::worker::Workers,
@@ -256,12 +257,12 @@ impl Context<'_> {
         data: &[u8],
         deadline: Duration,
         permit: Permits,
-    ) -> Result<()> {
+    ) -> Option<Result<()>> {
         let mut retired = self.retired.subscribe();
         tokio::select! {
             biased;
-            _=retired.wait_for(|v| *v)=>Err(Failure(403)),
-            result=workers.scan(av,data,deadline,permit,&self.metrics.counts)=>result,
+            _=retired.wait_for(|v| *v)=>None,
+            result=workers.scan(av,data,deadline,permit,&self.metrics.counts)=>Some(result),
         }
     }
 }
@@ -294,13 +295,13 @@ impl Pipeline {
             counts
                 .yara
                 .record(held.data.len(), start - queued, start.elapsed());
-            if verdict == Err(Failure(403)) {
+            if verdict == Some(Err(Failure(403))) {
                 ctx.metrics.event(format!(
                     "block engine=yara tenant={} version={}",
                     ctx.tenant.name, ctx.version
                 ));
             }
-            verdict?;
+            verdict.unwrap_or(Err(Failure(403)))?;
             return Ok(held);
         }
         if !cfg!(feature = "loopback-lab") {
@@ -396,14 +397,13 @@ impl Pipeline {
             } else if let Some(clam) = &ctx.tenant.shared_clam {
                 // Preview only. Releasing this permit says nothing about daemon work.
                 let _permit = permit;
-                timeout(self.deadline, clamd(clam, &held.data, None))
-                    .await
-                    .unwrap_or(Err(Failure(504)))
+                let verdict = timeout(self.deadline, clamd(clam, &held.data, None)).await;
+                Some(verdict.unwrap_or(Err(Failure(504))))
             } else {
-                Err(Failure(503))
+                Some(Err(Failure(503)))
             };
             counts.clam_service.observe(start.elapsed());
-            if let Err(Failure(code)) = verdict
+            if let Some(Err(Failure(code))) = verdict
                 && code != 403
             {
                 counts.clam_failed.fetch_add(1, Relaxed);
@@ -414,11 +414,11 @@ impl Pipeline {
             counts
                 .clam
                 .record(held.data.len(), start - queued, start.elapsed());
-            if verdict == Err(Failure(403)) {
+            if verdict == Some(Err(Failure(403))) {
                 ctx.metrics
                     .event(format!("block engine=clam tenant={}", ctx.tenant.name));
             }
-            verdict?;
+            verdict.unwrap_or(Err(Failure(403)))?;
         }
         if *ctx.retired.borrow() {
             return Err(Failure(403));

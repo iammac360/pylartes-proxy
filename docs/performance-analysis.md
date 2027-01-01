@@ -153,7 +153,7 @@ Shared WSL2 host, one client, closed loop, synthetic content and signatures. Ten
 | Worker reuse | The child stays warm until a failure | Already in place |
 | Queueing | Mean queue time under 1 µs at one client, lower than the 37 µs handoff of in-process YARA | Not a cause here. Two concurrent scans of one tenant do queue |
 | Lock contention | One uncontended lock per scan for the recovery timer. One slot runs one object at a time | Not measurable |
-| Scheduling | 5.0 switches per 1 KiB request in the proxy, the same as in-process | The extra switches happen in the supervisor and child, which these counters exclude |
+| Scheduling | 5.0 switches per 1 KiB request in the proxy, the same as in-process | These counters exclude the supervisor and child, where the extra switches are expected. They were not measured |
 
 ### Experiments
 
