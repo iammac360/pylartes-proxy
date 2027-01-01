@@ -186,6 +186,7 @@ def check(target, phase):
 
     def fetch(sock, authority):
         context = ssl.create_default_context(cafile=str(target / f"{authority}.ca.pem"))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         with context.wrap_socket(sock, server_hostname="origin.test") as tls:
             port = {"origin": TLS, "inspection": INSPECTED}[authority]
             tls.sendall(

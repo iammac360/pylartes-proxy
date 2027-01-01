@@ -450,6 +450,7 @@ class Security(unittest.TestCase):
                 ctx = ssl.create_default_context(
                     cafile=str(l.tmp / "inspection.ca.pem")
                 )
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
                 ctx.set_alpn_protocols([protocol])
                 with socket.create_connection(
                     ("127.0.0.1", l.proxy_port), timeout=3
